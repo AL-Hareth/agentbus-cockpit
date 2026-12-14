@@ -21,8 +21,8 @@ import { harnessName, KEPT, PRODUCT } from "../words";
 
 // The Settings page (/settings): what a person sets, and only that. Nothing
 // live and nothing read-only: the machines and the queue are the Machines
-// page. Six tabs, each at its own address (/settings#keys): Sandbox, Agents,
-// Limits, Context, Keys and Advanced. Every setting of the policy is a plain
+// page. Six tabs, each at its own address (/settings#keys): Agents, Limits,
+// Context, Keys, Sandbox and Advanced. Every setting of the policy is a plain
 // control on its tab; Context also holds the instructions every turn gets;
 // Keys the keys control holds and old token files; Advanced the whole policy
 // as JSON. The page shows one snapshot (the policy and the instructions, read
@@ -662,11 +662,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ api, onBack, onApps,
   // The left column: the six tabs, in order, each saved on its own. Only
   // the name: each setting says what it does on its own row.
   const NAMES: Record<Part, string> = {
-    sandbox: "Sandbox",
     agents: "Agents",
     limits: "Limits",
     context: "Context",
     keys: "Keys",
+    sandbox: "Sandbox",
     advanced: "Advanced",
   };
   const parts: [Part, string][] = SETTINGS_TABS.map((k) => [k, NAMES[k]]);

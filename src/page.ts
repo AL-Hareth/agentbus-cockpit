@@ -17,14 +17,14 @@ export const PAGE_PATHS: Record<Page, string> = {
 };
 
 // The Settings tabs, in order; each is its own address, /settings#<tab>.
-export const SETTINGS_TABS = ['sandbox', 'agents', 'limits', 'context', 'keys', 'advanced'] as const;
+export const SETTINGS_TABS = ['agents', 'limits', 'context', 'keys', 'sandbox', 'advanced'] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 
 // tabOf is the Settings tab a hash names; none, or a name not known, is
-// Sandbox.
+// the first tab, Agents.
 export function tabOf(hash: string): SettingsTab {
   const t = hash.replace(/^#/, '');
-  return (SETTINGS_TABS as readonly string[]).includes(t) ? (t as SettingsTab) : 'sandbox';
+  return (SETTINGS_TABS as readonly string[]).includes(t) ? (t as SettingsTab) : SETTINGS_TABS[0];
 }
 
 // pageOf is the page at path; any other path is the cockpit. /runners, the

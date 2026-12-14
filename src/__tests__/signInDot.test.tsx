@@ -234,7 +234,7 @@ describe('the sign-in dot in the cockpit', () => {
       link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
     });
     await flush();
-    expect(r.container.querySelector('[data-part="sandbox"]')!.getAttribute('aria-current')).toBe('true');
+    expect(r.container.querySelector('[data-part="agents"]')!.getAttribute('aria-current')).toBe('true');
   });
 
   it('shows the session’s agent’s dot beside its name in the header', async () => {

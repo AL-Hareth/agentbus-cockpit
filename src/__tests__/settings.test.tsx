@@ -333,10 +333,10 @@ describe('the Settings page', () => {
     const { container } = await render(<SettingsPage api={api} onBack={() => {}} />);
     await flush();
     const parts = [...container.querySelectorAll('.pg-list [data-part]')].map((x) => x.getAttribute('data-part'));
-    expect(parts).toEqual(['sandbox', 'agents', 'limits', 'context', 'keys', 'advanced']);
+    expect(parts).toEqual(['agents', 'limits', 'context', 'keys', 'sandbox', 'advanced']);
     // Each tab by its name alone: no line under it.
     const heads = [...container.querySelectorAll('.pg-list [data-part]')].map((x) => x.textContent);
-    expect(heads).toEqual(['Sandbox', 'Agents', 'Limits', 'Context', 'Keys', 'Advanced']);
+    expect(heads).toEqual(['Agents', 'Limits', 'Context', 'Keys', 'Sandbox', 'Advanced']);
     expect(container.querySelector('.pg-list .pr-m2')).toBeNull();
     // No OS differences anywhere on the page.
     for (const g of parts) {
@@ -789,8 +789,8 @@ describe('the Settings page', () => {
     const { api } = fakeApi();
     const { container } = await render(<SettingsPage api={api} onBack={() => {}} />);
     await flush();
-    expect(container.querySelector('.pg-list .on')!.getAttribute('data-part')).toBe('sandbox');
-    expect(container.querySelector('.pg-main .colhead')!.textContent).toContain('Sandbox');
+    expect(container.querySelector('.pg-list .on')!.getAttribute('data-part')).toBe('agents');
+    expect(container.querySelector('.pg-main .colhead')!.textContent).toContain('Agents');
     expect(container.querySelector('.pg-side .colhead')!.textContent).toBe('How it applies');
     // Advanced has the same right column as every tab.
     await pick(container, '[data-part="advanced"]');
@@ -889,11 +889,11 @@ describe('the Settings page', () => {
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
     expect(container.querySelector('.pg-list .on')!.getAttribute('data-part')).toBe('context');
-    // No name, or one not known, opens Sandbox.
+    // No name, or one not known, opens the first tab, Agents.
     window.history.replaceState(null, '', '/settings#nope');
     const { container: c2 } = await render(<SettingsPage api={api} onBack={() => {}} />);
     await flush();
-    expect(c2.querySelector('.pg-list .on')!.getAttribute('data-part')).toBe('sandbox');
+    expect(c2.querySelector('.pg-list .on')!.getAttribute('data-part')).toBe('agents');
     window.history.replaceState(null, '', '/');
   });
 });

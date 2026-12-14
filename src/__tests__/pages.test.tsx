@@ -55,9 +55,9 @@ describe('the pages', () => {
     expect(pageOf('/runners')).toBe('machines');
     expect(pageOf('/settings/')).toBe('settings');
     // Machines is no Settings tab.
-    expect(tabOf('#machines')).toBe('sandbox');
-    expect(tabOf('')).toBe('sandbox');
-    expect(tabOf('#runners')).toBe('sandbox');
+    expect(tabOf('#machines')).toBe('agents');
+    expect(tabOf('')).toBe('agents');
+    expect(tabOf('#runners')).toBe('agents');
     expect(pageOf('/')).toBe('cockpit');
     expect(pageOf('/sessions/x')).toBe('cockpit');
   });
