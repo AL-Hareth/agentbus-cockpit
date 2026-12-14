@@ -222,16 +222,15 @@ describe('the Settings page', () => {
     expect(sides).toEqual([...SETTINGS_TABS]);
   });
 
-  it('Keys shows the keys and old token files, no plan usage, with no Connect', async () => {
+  it('Keys shows the keys, no old token files, no plan usage, with no Connect', async () => {
     const { api } = fakeApi();
-    const removeStoredToken = vi.fn(async (_h: string) => undefined);
-    let left = true;
     const keys = {
       list: vi.fn(async () => ({
         subscriptions: [
           {
             harness: 'claude',
-            ...(left ? { left_at: '2026-11-20T10:00:00Z' } : {}),
+            // A token file left from before 0.6.11: the Keys tab never shows it.
+            left_at: '2026-11-20T10:00:00Z',
             usage_known: true,
             usage: [{ window: '5h', window_minutes: 300, used_percent: 40, read_at: new Date().toISOString() }],
           },
@@ -244,10 +243,6 @@ describe('the Settings page', () => {
       removeKey: vi.fn(),
       setAPIKey: vi.fn(),
       removeAPIKey: vi.fn(),
-      removeStoredToken: vi.fn(async (h: string) => {
-        left = false;
-        await removeStoredToken(h);
-      }),
     };
     const { container } = await render(<SettingsPage api={api} onBack={() => {}} keys={keys} />);
     await flush();
@@ -264,22 +259,12 @@ describe('the Settings page', () => {
     expect([...container.querySelectorAll('button')].some((b) => /^connect/i.test(b.textContent ?? ''))).toBe(false);
     // Plan usage is shown elsewhere, never here.
     expect(container.querySelector('[aria-label="Plan usage"], [role="meter"]')).toBeNull();
-    // Two groups, each under its heading.
-    expect([...container.querySelectorAll('.pg-main .pg-ctl-h')].map((x) => x.textContent)).toEqual(['API keys', 'Old stored tokens']);
+    // No old stored tokens: no group, no heading, no Remove.
+    expect(text).not.toContain('Old stored tokens');
+    expect(container.querySelector('[aria-label="Old stored tokens"]')).toBeNull();
     // No line points at another tab.
     expect(container.querySelector('.pg-main a')).toBeNull();
-    // The old token file: Remove asks first, then removes it, and the group goes.
-    const leftRows = container.querySelector('[aria-label="Old stored tokens"]')!;
-    expect(leftRows.querySelector('[data-harness="claude"]')).not.toBeNull();
-    await click(container.querySelector('.keys-left-remove'));
-    expect(removeStoredToken).not.toHaveBeenCalled();
-    const ask = document.querySelector('[role="alertdialog"]')!;
-    await click([...ask.querySelectorAll('button')].find((b) => b.textContent === 'Remove')!);
-    await flush();
-    await flush();
-    expect(removeStoredToken).toHaveBeenCalledWith('claude');
-    expect(container.querySelector('[aria-label="Old stored tokens"]')).toBeNull();
-    // One group left: no heading.
+    // One group: no heading.
     expect(container.querySelector('.pg-main .pg-ctl-h')).toBeNull();
   });
 

@@ -14,17 +14,17 @@ import { ColHead, PageFrame } from "./PageFrame";
 import { Button, SaveReset, Seg, Switch } from "./Controls";
 import { follow, setLeaveGuard, SETTINGS_TABS, SettingsTab, tabOf } from "../page";
 import { APIKey, KeysApi, OpenRouterKey } from "./OpenRouterKey";
-import { SubscriptionList, SubscriptionState } from "../types";
+import { SubscriptionList } from "../types";
 import { ConfirmDialog } from "./Dialog";
 import { Loading, Notice } from "./Notice";
-import { harnessName, KEPT, PRODUCT } from "../words";
+import { KEPT, PRODUCT } from "../words";
 
 // The Settings page (/settings): what a person sets, and only that. Nothing
 // live and nothing read-only: the machines and the queue are the Machines
 // page. Six tabs, each at its own address (/settings#keys): Agents, Limits,
 // Context, Keys, Sandbox and Advanced. Every setting of the policy is a plain
 // control on its tab; Context also holds the instructions every turn gets;
-// Keys the keys control holds and old token files; Advanced the whole policy
+// Keys the keys control holds; Advanced the whole policy
 // as JSON. The page shows one snapshot (the policy and the instructions, read
 // together) with the person's edits over it. With nothing unsaved, a change
 // made elsewhere reads the whole snapshot again; with edits, nothing from the
@@ -53,7 +53,7 @@ interface SettingsPageProps {
   streamUp?: boolean;
   onDisconnect?: () => void;
   disconnectLabel?: string;
-  // The keys control holds and old token files. Absent: a service that
+  // The keys control holds. Absent: a service that
   // keeps none, and the Keys tab says so.
   keys?: KeysApi;
   // How many settings.changed events named each setting (permissions,
@@ -1059,67 +1059,18 @@ const KeysPart: React.FC<{ api: KeysApi }> = ({ api }) => {
     );
   if (list === undefined) return <Loading />;
   if (list === null) return <p className="empty">This service keeps no keys.</p>;
-  const left = list.subscriptions.filter((s) => s.left_at);
-  const oldTokens = left.length > 0 && !!api.removeStoredToken;
   return (
-    <>
-      {oldTokens && <div className="pg-ctl-h">API keys</div>}
-      <div className="subs-list">
-        {/* OpenRouter has its own card; its api_keys entry is shown there, not
-            again by the vendor-key loop below. */}
-        <OpenRouterKey api={api} />
-        {Object.keys(list.api_keys ?? {})
-          .filter((name) => name !== "openrouter")
-          .sort()
-          .map((name) => (
-            <APIKey key={name} api={api} name={name} />
-          ))}
-      </div>
-      {oldTokens && (
-        <>
-          <div className="pg-ctl-h">Old stored tokens</div>
-          <p className="pg-note">A token a Connect kept in AgentBus before 0.6.11. Nothing reads it now. It stays until you remove it.</p>
-          <table className="grid keys-left" aria-label="Old stored tokens">
-            <tbody>
-              {left.map((s) => (
-                <LeftToken key={s.harness} s={s} remove={api.removeStoredToken!} onDone={() => setReads((n) => n + 1)} />
-              ))}
-            </tbody>
-          </table>
-        </>
-      )}
-    </>
-  );
-};
-
-// One token file left on control, with Remove, which asks first.
-const LeftToken: React.FC<{ s: SubscriptionState; remove: (harness: string) => Promise<void>; onDone: () => void }> = ({ s, remove, onDone }) => {
-  const [asking, setAsking] = useState(false);
-  return (
-    <tr data-harness={s.harness}>
-      <td>{harnessName(s.harness)}</td>
-      <td className="t">{s.left_at ? shortWhen(s.left_at) : ""}</td>
-      <td>
-        <Button kind="secondary" small className="keys-left-remove" onClick={() => setAsking(true)}>
-          Remove
-        </Button>
-        {asking && (
-          <ConfirmDialog
-            className="keys-left-ask"
-            title={`Remove ${harnessName(s.harness)}'s old token?`}
-            line="It is removed from AgentBus. Turns are not affected: a plan turn uses the tool's own login on its machine."
-            action="Remove"
-            busyAction="Removing…"
-            onConfirm={async () => {
-              await remove(s.harness);
-              setAsking(false);
-              onDone();
-            }}
-            onClose={() => setAsking(false)}
-          />
-        )}
-      </td>
-    </tr>
+    <div className="subs-list">
+      {/* OpenRouter has its own card; its api_keys entry is shown there, not
+          again by the vendor-key loop below. */}
+      <OpenRouterKey api={api} />
+      {Object.keys(list.api_keys ?? {})
+        .filter((name) => name !== "openrouter")
+        .sort()
+        .map((name) => (
+          <APIKey key={name} api={api} name={name} />
+        ))}
+    </div>
   );
 };
 

@@ -812,9 +812,6 @@ export interface SubscriptionState {
   // Absent since 0.6.11: a plan turn uses the tool's own login on its
   // machine, and control holds none.
   connected?: boolean;
-  // A token file a Connect kept on control before 0.6.11 is still there,
-  // last written then. Never read; removed only on the person's click.
-  left_at?: string;
   connected_at?: string;
   expires_at?: string;
   // Control renews the token itself before it expires (codex).
@@ -1028,9 +1025,6 @@ export interface DataSource {
   // PUT and DELETE /api/v0/subscriptions/<name>/key for a vendor's API key.
   setAPIKey?(name: string, key: string): Promise<void>;
   removeAPIKey?(name: string): Promise<void>;
-  // DELETE /api/v0/subscriptions/{harness}: removes the token file a Connect
-  // left on control before 0.6.11. Only on the person's click.
-  removeStoredToken?(harness: string): Promise<void>;
   removeOpenRouterKey?(): Promise<void>;
   // The settings routes (/api/v0/settings), for the Settings page.
   getSettings?(): Promise<Versioned<SettingsInfo>>;

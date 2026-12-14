@@ -17,10 +17,8 @@ import { harnessName } from '../words';
 // form would submit the agent's form.
 
 // What a key row needs: the list, and the key routes. A SubscriptionApi is
-// one. removeStoredToken is the Keys tab's Remove of an old token file.
-export type KeysApi = Pick<SubscriptionApi, 'list' | 'setKey' | 'removeKey' | 'setAPIKey' | 'removeAPIKey'> & {
-  removeStoredToken?: (harness: string) => Promise<void>;
-};
+// one.
+export type KeysApi = Pick<SubscriptionApi, 'list' | 'setKey' | 'removeKey' | 'setAPIKey' | 'removeAPIKey'>;
 
 const day = (iso?: string) => (iso ? iso.slice(0, 10) : '');
 

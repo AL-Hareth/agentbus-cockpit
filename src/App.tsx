@@ -1206,7 +1206,6 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
       removeKey: d.removeOpenRouterKey ? () => d.removeOpenRouterKey!() : undefined,
       setAPIKey: d.setAPIKey ? (n, k) => d.setAPIKey!(n, k) : undefined,
       removeAPIKey: d.removeAPIKey ? (n) => d.removeAPIKey!(n) : undefined,
-      removeStoredToken: d.removeStoredToken ? (h) => d.removeStoredToken!(h) : undefined,
     };
   }, [dataSource]);
 

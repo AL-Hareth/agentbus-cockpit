@@ -610,16 +610,6 @@ export class LiveDataSource implements DataSource {
     if (!res.ok) throw new Error(await apiError(res));
   }
 
-  // DELETE /api/v0/subscriptions/<harness>: 204. Removes the token file a
-  // Connect left on control before 0.6.11; nothing left is not an error.
-  async removeStoredToken(harness: string): Promise<void> {
-    const res = await fetch(`${this.baseUrl}/api/v0/subscriptions/${encodeURIComponent(harness)}`, {
-      method: 'DELETE',
-      headers: this.headers(),
-    });
-    if (!res.ok) throw new Error(await apiError(res));
-  }
-
   // POST /api/v0/subscriptions/<harness>/connect: 202 with the login started
   // on control, or the one already running.
   async connectSubscription(harness: string): Promise<ConnectView> {
