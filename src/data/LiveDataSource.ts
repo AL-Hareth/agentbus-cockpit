@@ -53,6 +53,7 @@ import { COMMAND_KINDS, shellRun } from './shell';
 import { ApiTurn } from './jobs';
 import { extractCleanPrompt, turnDetail, turnOrigin } from './turns';
 import { stateWordOf, turnOver, turnState, withTurnState } from './turnState';
+import { statusError } from './turnNotReady';
 
 export interface LiveDataSourceConfig {
   baseUrl?: string; // defaults to http://127.0.0.1:8787
@@ -1008,6 +1009,7 @@ export class LiveDataSource implements DataSource {
   // GET /api/v0/workspaces/<id>/changes: the apply preview, on the session's
   // workspace. The runner answers within 30 s. A machine that is offline or
   // does not answer is said plainly; other refusals are in the API's words.
+  // 409 while the workspace's turn job has not ended (the turn is not ready).
   async getWorkspaceChanges(workspace: string, fresh?: boolean): Promise<ApplyPreview> {
     const path = `${this.baseUrl}/api/v0/workspaces/${encodeURIComponent(workspace)}/changes`;
     const q = new URLSearchParams({ limit: '1000' });
@@ -1016,7 +1018,8 @@ export class LiveDataSource implements DataSource {
     if (!res.ok) {
       if (res.status === 503) throw new Error('The machine with this folder is offline.');
       if (res.status === 504) throw new Error('The machine with this folder did not answer in 30 seconds.');
-      throw new Error(await apiError(res));
+      // A 409 keeps its status: the turn may not have ended yet (turnNotReady).
+      throw statusError(await apiError(res), res.status);
     }
     const preview: ApplyPreview = await res.json();
     // Page the rest of the stored preview's files, pinned to its event so every
@@ -1049,7 +1052,8 @@ export class LiveDataSource implements DataSource {
   // POST /api/v0/workspaces/<id>/apply: writes the workspace's unapplied
   // changes to the person's folder, up to `turn` when given. 202 queued with
   // the event to follow on the outcome route, which says applied, refused (each
-  // file and why) or failed. Any other status is an error in the API's words.
+  // file and why) or failed. Any other status is an error in the API's words;
+  // 409 while the workspace's turn job has not ended (the turn is not ready).
   async applyWorkspace(workspace: string, turn?: string): Promise<ApplyState> {
     const res = await fetch(`${this.baseUrl}/api/v0/workspaces/${encodeURIComponent(workspace)}/apply`, {
       method: 'POST',
@@ -1057,7 +1061,8 @@ export class LiveDataSource implements DataSource {
       body: JSON.stringify(turn ? { turn } : {}),
     });
     if (res.ok) return res.json();
-    throw new Error(await apiError(res));
+    // A 409 keeps its status: the turn may not have ended yet (turnNotReady).
+    throw statusError(await apiError(res), res.status);
   }
 
   // GET /api/v0/workspaces/<id>/outcome?event=<id>: how one action stands,

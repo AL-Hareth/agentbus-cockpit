@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { failedWords, followOutcome, ongoing, stalledWords, WorkspaceOutcome } from '../data/outcome';
+import { turnNotReady } from '../data/turnNotReady';
 import { ApplyPreview, ApplyState, DiscardState, TurnChangesPage, TurnDiff, TurnDiffFile, UpdateState } from '../types';
 import { PanelHead } from './PanelHead';
 import { Button, Select } from './Controls';
@@ -141,6 +142,10 @@ function lineKinds(lines: string[]): string[] {
 
 // What the panel says while a Merge waits; a new preview clears it.
 const MERGE_WAITING = 'Merging… it is waiting its turn.';
+// An apply the API refused because the turn has not ended yet (409, not
+// ready): said plainly, and Apply comes back at the turn's turn.ended.
+export const TURN_FINISHING = 'The turn is still finishing. Apply comes back when it ends.';
+
 export const UPDATE_WAITING = 'Updating… it is waiting behind a running turn.';
 
 // The message Merge puts in the box: the goal only. No file list and no
@@ -294,6 +299,9 @@ interface ApplyPanelProps {
   readOutcome?: (event: string) => Promise<WorkspaceOutcome>;
   // Told when an apply ends, applied or not, so the preview is read again.
   onApplyEnded?: () => void;
+  // Counts the session's turn.ended events. An apply refused because the turn
+  // was not ready holds Apply until this moves.
+  turnEnds?: number;
   // Take a fresh preview (the folder may have changed outside a turn).
   onRefresh?: () => void;
   onClose?: () => void;
@@ -346,12 +354,20 @@ interface ApplyPanelProps {
 // file applying would write, its diff against the person's folder now, any
 // file the person changed since (which the apply would refuse), and one
 // "Apply to my folder" for the turn the preview names.
-export const ApplyPanel: React.FC<ApplyPanelProps> = ({ preview, error, apply, readOutcome, onApplyEnded, onRefresh, onClose, pollMs = 2000, review, discard, onDiscarded, update, lastUpdate, folders }) => {
+export const ApplyPanel: React.FC<ApplyPanelProps> = ({ preview, error, apply, readOutcome, onApplyEnded, turnEnds, onRefresh, onClose, pollMs = 2000, review, discard, onDiscarded, update, lastUpdate, folders }) => {
   // The apply this panel asked for: its turn, and its state as last read.
   const [asked, setAsked] = useState<{ turn: string; state: ApplyState | null } | null>(null);
   // The reviewer the small picker shows; empty follows review.defaultAgent.
   const [reviewer, setReviewer] = useState('');
   const [applyError, setApplyError] = useState<string | null>(null);
+  // The apply was refused because the turn is still finishing: the turnEnds
+  // count when Apply was clicked. Apply waits until the count moves past it (the
+  // turn's end), never a timer. A turn.ended that comes while the refusal is
+  // on its way has already moved it, so Apply is not held.
+  const [finishingAt, setFinishingAt] = useState<number | null>(null);
+  const finishing = finishingAt !== null && finishingAt === (turnEnds ?? 0);
+  const turnEndsRef = useRef(turnEnds ?? 0);
+  turnEndsRef.current = turnEnds ?? 0;
   // Discard asks once, in place: confirming shows the question beside Apply;
   // discarding is true while the drop runs.
   const [confirming, setConfirming] = useState(false);
@@ -410,8 +426,10 @@ export const ApplyPanel: React.FC<ApplyPanelProps> = ({ preview, error, apply, r
     if (!apply || !preview?.turn) return;
     const turn = preview.turn;
     const at = Date.now();
+    const endsAt = turnEndsRef.current;
     setAsked({ turn, state: null });
     setApplyError(null);
+    setFinishingAt(null);
     try {
       const s = await apply(turn);
       setAsked({ turn, state: s });
@@ -426,7 +444,8 @@ export const ApplyPanel: React.FC<ApplyPanelProps> = ({ preview, error, apply, r
       endedRef.current?.();
     } catch (err) {
       setAsked(null);
-      setApplyError((err as Error).message);
+      if (turnNotReady(err)) setFinishingAt(endsAt);
+      else setApplyError((err as Error).message);
     }
   };
 
@@ -577,7 +596,10 @@ export const ApplyPanel: React.FC<ApplyPanelProps> = ({ preview, error, apply, r
   const conflictOf = new Map(conflicts.map((c) => [c.path, c.why]));
   const conflicted = conflicts.length > 0;
   const has = !!preview && preview.unapplied && (preview.count > 0 || preview.files.length > 0 || conflicted);
-  const canApply = !!apply && !!preview?.turn && has && !pending && !conflicted && !tooBig;
+  const canApply = !!apply && !!preview?.turn && has && !pending && !conflicted && !tooBig && !finishing;
+  // Only the API's 200 with unapplied false says there is nothing to apply.
+  // A preview that says unapplied but lists nothing yet is still coming.
+  const empty = !!preview && !preview.unapplied;
   // The reviewer offered beside Apply: the small picker's choice, or the
   // default (an agent of a different vendor). Review stays available even
   // when an apply would be refused -- a person can ask about it regardless.
@@ -627,11 +649,12 @@ export const ApplyPanel: React.FC<ApplyPanelProps> = ({ preview, error, apply, r
         ) : (
           <>
             {error && <Notice kind="error">{error}</Notice>}
-            {!preview && !error && <Loading />}
+            {(!preview || (!has && !empty && !pending)) && !error && !applied && <Loading />}
             {applied ? (
               <p className="nd-note ok" role="status">Applied. Your folder matches this {SESSION}.</p>
             ) : (
-              preview && (
+              preview &&
+              (has || empty || pending) && (
                 <>
                   <div className="tab-sum">
                     {/* From the click until the outcome is known the preview may
@@ -709,6 +732,11 @@ export const ApplyPanel: React.FC<ApplyPanelProps> = ({ preview, error, apply, r
                   </ul>
                 )}
               </Notice>
+            )}
+            {finishing && (
+              <p className="nd-note ap-finishing" role="status">
+                {TURN_FINISHING}
+              </p>
             )}
             {applyError && <Notice kind="error">{applyError}</Notice>}
             {discardError && <Notice kind="error">{discardError}</Notice>}
