@@ -412,7 +412,7 @@ tr.ev-open > td { background: var(--bg); border-bottom: 1px solid var(--line); p
 /* ---------- connect ---------- */
 #connect-wrap { width: 100vw; height: 100vh; display: flex; align-items: center; justify-content: center; background: var(--bg); }
 .connect { width: 22rem; display: flex; flex-direction: column; gap: 0.75rem; }
-.connect .brand { padding: 0 0 0.375rem; font-size: 0.9062rem; }
+.connect-lockup { display: block; width: 12rem; height: auto; margin: 0 auto 0.5rem; }
 .connect label { display: flex; flex-direction: column; gap: 0.1875rem; }
 .connect label span { font-size: var(--fs-xs); color: var(--ink3); }
 .connect input { font: inherit; font-size: var(--fs-m); line-height: 1.25rem; padding: 0.375rem 0.625rem; border: 1px solid var(--line2); border-radius: 0.375rem; background: var(--panel); color: var(--ink); }
@@ -1213,7 +1213,6 @@ input.invalid, textarea.invalid { border-color: var(--bad); }
 .bus-card { background: var(--panel); border-color: var(--line2); box-shadow: 0 1px 2px var(--shadow); border-radius: 0.75rem; }
 .bus-card .brand { font-size: 0.9375rem; font-weight: 700; letter-spacing: -.01em; color: var(--ink); }
 .brand-foot { border-top: 0; }
-.connect .brand { font-size: 1.0625rem; font-weight: 700; letter-spacing: -.01em; }
 
 /* The page around the work: a soft canvas; the sessions list a shade apart. */
 #sessions, #chat { background: var(--bg); }

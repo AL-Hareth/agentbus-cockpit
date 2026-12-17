@@ -1,8 +1,14 @@
 import React, { useState } from 'react';
 import { Button } from './Controls';
-import { BusMark } from './Icons';
 import { Notice, WithCode } from './Notice';
 import { PRODUCT } from '../words';
+import { useMedia } from '../columns';
+
+// The brand kit's lockups, served from public/. The dark one is the
+// transparent cut, so it sits on the page's own dark background.
+export const DARK_QUERY = '(prefers-color-scheme: dark)';
+const LOCKUP = `${import.meta.env.BASE_URL}lockup.svg`;
+const LOCKUP_DARK = `${import.meta.env.BASE_URL}lockup-dark-transparent.svg`;
 
 interface ConnectScreenProps {
   address: string;
@@ -24,6 +30,7 @@ export const ConnectScreen: React.FC<ConnectScreenProps> = ({
 }) => {
   // The token lives only in this field until a check passes.
   const [token, setToken] = useState('');
+  const dark = useMedia(DARK_QUERY);
   return (
     <div id="connect-wrap">
       <form
@@ -34,10 +41,7 @@ export const ConnectScreen: React.FC<ConnectScreenProps> = ({
           onConnect(address, token);
         }}
       >
-        <div className="brand">
-          <BusMark />
-          Agent<span className="bm-bus">Bus</span>
-        </div>
+        <img className="connect-lockup" src={dark ? LOCKUP_DARK : LOCKUP} alt={PRODUCT} />
         <p className="connect-hint">
           {served ? (
             <>
