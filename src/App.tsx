@@ -35,7 +35,7 @@ import { addLiveEvent, LiveTurns, mergeLive, noteEventTime } from './data/liveSt
 import { workspaceTasks } from './data/workspaceTasks';
 import { keepRows, turnTotal } from './data/turnRows';
 import { runningAsks, startedByPerson, workTree } from './data/tree';
-import { turnAtWork } from './data/turnState';
+import { turnAtWork, turnOver } from './data/turnState';
 import { refreshNow } from './utils/useNow';
 import { versionLabel } from './utils/format';
 import { QueueSource } from './data/jobs';
@@ -165,6 +165,13 @@ const TURN_LIST_KINDS = new Set([
   'run.ended',
 ]);
 
+// Kinds that change what GET /api/v0/turns/{id} says of a turn's text: its
+// reply (model.responded), its answers (turn.completed) and a shell turn's
+// output (run.ended). A runner can hand its record to control after control
+// ended the turn's job, so these can come after the turn already reads
+// completed. On each, a text read before it is out of date and is read again.
+const TEXT_KINDS = new Set(['model.responded', 'turn.completed', 'run.ended']);
+
 // Kinds that change what applying a conversation would write: a turn's job
 // ended, its changes recorded, or an apply done. On these the preview is read
 // again. turn.ended, never turn.completed: turn.completed is the model's end of
@@ -214,6 +221,19 @@ function changesTurns(event: CockpitEvent, session: string): boolean {
     return event.all_sessions === true || (Array.isArray(event.sessions) && (event.sessions as unknown[]).includes(session));
   }
   return event.session === session && TURN_LIST_KINDS.has(event.kind);
+}
+
+// The session an event is of. turn.ended carries no session: the framework
+// keys it on its turn, outside any session's stream, and job_session names the
+// session control gave the turn's job. One without job_session is of the
+// shown session when its turn is among the shown turns.
+function eventSession(event: CockpitEvent, shown: Shown | null): string | undefined {
+  if (event.kind !== 'turn.ended') return event.session;
+  const job = (event as { job_session?: unknown }).job_session;
+  if (typeof job === 'string' && job) return job;
+  if (event.session) return event.session;
+  if (shown && event.turn && shown.session.turnsList.some((t) => t.id === event.turn)) return shown.session.id;
+  return undefined;
 }
 
 // The session on screen: its row as it was when its turns were read, its
@@ -529,6 +549,14 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
   // text is read once; a running turn is read again, as its reply grows. A
   // recorded source has no getTurnText and carries the text on its rows.
   const turnTexts = useRef<Record<string, TurnText>>({});
+  // Counts every drop of cached text. A read that was in flight across a
+  // drop may have answered before the event that caused it, so its text is
+  // shown but not cached.
+  const textDrops = useRef(0);
+  const dropTexts = (match: (key: string) => boolean) => {
+    textDrops.current++;
+    for (const key of Object.keys(turnTexts.current)) if (match(key)) delete turnTexts.current[key];
+  };
   //
   // Only the text of a turn on screen, or about to be, is read: the newest
   // TEXT_EAGER turns and every running one when the list is read (the chat
@@ -543,9 +571,10 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
       const missing: { id: string; ended: boolean }[] = [];
       const eager = new Set(rows.slice(-TEXT_EAGER).map((t) => t.id));
       for (const t of rows) {
-        // A running turn is never read from the cache: its reply is still
-        // growing. Only an ended turn's text is final and cacheable.
-        const ended = !turnAtWork(t.state);
+        // Only an ended turn's text is cached. A queued turn has no reply
+        // yet, and a running turn's reply is still growing. An event that
+        // brings more text drops the cached copy (TEXT_KINDS).
+        const ended = turnOver(t.state);
         const hit = ended ? cache[`${sessionId}\n${t.id}`] : undefined;
         if (hit) out[t.id] = hit;
         else if (load && (want ? want.has(t.id) : eager.has(t.id) || !ended)) missing.push({ id: t.id, ended });
@@ -556,12 +585,13 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
           TEXT_AT_ONCE,
           async ({ id, ended }) => {
             try {
+              const drops = textDrops.current;
               const text = await load(sessionId, id);
               out[id] = text;
               // Cache only a turn that had ended when the fetch started, so a
               // running turn's text never poisons the ended-turn cache and the
               // final reply is read once the turn ends.
-              if (ended) cache[`${sessionId}\n${id}`] = text;
+              if (ended && drops === textDrops.current) cache[`${sessionId}\n${id}`] = text;
             } catch (err) {
               console.warn(`Reading turn ${id} text failed:`, err);
             }
@@ -814,12 +844,28 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
             cur && cur.session.id === event.session ? { ...cur, details: mergeIntoDetails(cur.details, [event]) } : cur
           );
         }
+        // An event that brings a turn's text, or a gap that may have held
+        // one: the text read before it is out of date, so it is dropped.
+        if (event.turn && TEXT_KINDS.has(event.kind)) dropTexts((key) => key === `${event.session}\n${event.turn}`);
+        if (event.kind === 'events.dropped') {
+          const gap = Array.isArray(event.sessions) ? (event.sessions as unknown[]) : [];
+          dropTexts((key) => event.all_sessions === true || gap.includes(key.split('\n')[0]));
+        }
         if (s && changesTurns(event, s.session.id) && !countedIn(s.cursor, event)) {
           refreshTurns.current(s.session.id);
+        } else if (s && event.turn && event.session === s.session.id && TEXT_KINDS.has(event.kind) && s.texts[event.turn]) {
+          // The list already counts the event, so no list read comes: read
+          // the turn's text alone.
+          const sid = s.session.id;
+          loadTexts(sid, s.session.turnsList.filter((t) => t.id === event.turn), new Set([event.turn])).then((texts) =>
+            setShown((cur) => (cur && cur.session.id === sid ? { ...cur, texts: { ...cur.texts, ...texts } } : cur))
+          );
         }
         // A turn that ends, records its changes or is applied changes what
         // an apply would write: the bar above the message box reads it again.
-        if (s && event.session === s.session.id && PREVIEW_KINDS.has(event.kind)) {
+        // turn.ended has no session of its own: eventSession reads its job_session.
+        const evSession = eventSession(event, s);
+        if (s && evSession === s.session.id && PREVIEW_KINDS.has(event.kind)) {
           readPreviewRef.current(s.session.id);
           // The apply panel holds Apply while the turn finishes; its end frees it.
           if (event.kind === 'turn.ended') setTurnEnds((n) => n + 1);
@@ -845,7 +891,7 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
         }
         // The shown turn's Changes and Context tabs re-read when its data
         // changes (its end among them), so a settled turn is current.
-        if (s && event.session === s.session.id && TURN_DATA_KINDS.has(event.kind)) {
+        if (s && evSession === s.session.id && TURN_DATA_KINDS.has(event.kind)) {
           setTurnRev((cur) => bumpTurnRev(cur, event, s.details));
         }
         // A Discard dropped some turns' changes: mark them in the conversation.

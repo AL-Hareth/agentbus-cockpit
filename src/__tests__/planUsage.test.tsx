@@ -70,10 +70,10 @@ describe('the plan line', () => {
     // A week's reading holds longer.
     expect(stale({ ...weekly, read_at: iso(minutes(-600)) }, now)).toBe(false);
   });
-  it('reads a window past its reset time as reset, full, until a new reading', () => {
+  it('reads a window past its reset time as reset, its use unknown (not full) until a new reading', () => {
     const spent = { ...fiveHour, used_percent: 100, resets_at: iso(minutes(-240)), read_at: iso(minutes(-400)) };
     expect(isReset(spent, now)).toBe(true);
-    expect(leftNow(spent, now)).toBe(100);
+    expect(leftNow(spent, now)).toBeUndefined();
     expect(shortLine(spent, now)).toBe('5h · reset at 06:00');
     // Before its reset time the reading holds, used up as it says.
     const live = { ...spent, resets_at: iso(minutes(30)) };
@@ -83,6 +83,19 @@ describe('the plan line', () => {
     // No reset time: never claimed reset.
     expect(isReset({ ...spent, resets_at: undefined }, now)).toBe(false);
   });
+});
+
+describe('a reading with no number', () => {
+  // The API always sends used_percent (a number), but a reading that lacks
+  // it, or holds null, is unknown: never 100% left.
+  for (const [what, used] of [['absent', undefined], ['null', null], ['not a number', 'x']] as const) {
+    it(`says unknown when used_percent is ${what}`, () => {
+      const p = { ...fiveHour, used_percent: used } as unknown as PlanReading;
+      expect(leftNow(p, now)).toBeUndefined();
+      expect(planLine(p, now)).toBe('5-hour limit · unknown · resets 14:20');
+      expect(shortLine(p, now)).toBe('5h · unknown · 14:20');
+    });
+  }
 });
 
 describe('usageOf', () => {
@@ -145,6 +158,40 @@ describe('the Agents column', () => {
       <AgentsColumn agents={[claude]} selectedAgentId={null} onSelectAgent={() => undefined} subscriptions={subs([old])} />
     );
     expect(barOf(rowOf(r.container, 'claude')).getAttribute('title')).toMatch(/ · as of /);
+  });
+  it('shows a bar whose use is unknown as unknown: no fill, no value, never 100% left', async () => {
+    const unknown = { ...weekly, used_percent: null, read_at: iso(new Date()), resets_at: iso(new Date(Date.now() + 86400000)) } as unknown as PlanReading;
+    const r = await render(
+      <AgentsColumn agents={[claude]} selectedAgentId={null} onSelectAgent={() => undefined} subscriptions={subs([unknown])} />
+    );
+    const bar = barOf(rowOf(r.container, 'claude'));
+    expect(bar.classList.contains('unknown')).toBe(true);
+    expect(bar.hasAttribute('aria-valuenow')).toBe(false);
+    expect(bar.getAttribute('aria-valuetext')).toBe('unknown');
+    expect(bar.querySelector('i')).toBeNull();
+    expect(bar.getAttribute('title')).toMatch(/^Weekly limit · unknown/);
+    expect(bar.getAttribute('title')).not.toMatch(/100% left/);
+  });
+  it('shows a window that reset since its reading as unknown, not full', async () => {
+    const reset = { ...weekly, used_percent: 90, read_at: iso(new Date(Date.now() - 8 * 86400000)), resets_at: iso(new Date(Date.now() - 3600000)) };
+    const r = await render(
+      <AgentsColumn agents={[claude]} selectedAgentId={null} onSelectAgent={() => undefined} subscriptions={subs([reset])} />
+    );
+    const bar = barOf(rowOf(r.container, 'claude'));
+    expect(bar.classList.contains('unknown')).toBe(true);
+    expect(bar.hasAttribute('aria-valuenow')).toBe(false);
+    expect(bar.querySelector('i')).toBeNull();
+  });
+  it('colours the bar by the known windows only', async () => {
+    const low = { ...fiveHour, used_percent: 85, read_at: iso(new Date()), resets_at: iso(new Date(Date.now() + 3600000)) };
+    const unknown = { ...weekly, used_percent: undefined, read_at: iso(new Date()), resets_at: iso(new Date(Date.now() + 86400000)) } as unknown as PlanReading;
+    const r = await render(
+      <AgentsColumn agents={[claude]} selectedAgentId={null} onSelectAgent={() => undefined} subscriptions={subs([low, unknown])} />
+    );
+    const row = rowOf(r.container, 'claude');
+    // The weekly bar is unknown; the 5-hour line still says what it knows.
+    expect(barOf(row).classList.contains('unknown')).toBe(true);
+    expect(row.querySelector('.plan-line')?.textContent).toMatch(/^5h · 15% left/);
   });
 });
 

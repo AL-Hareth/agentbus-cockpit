@@ -339,6 +339,8 @@ tr.ev-open > td { background: var(--bg); border-bottom: 1px solid var(--line); p
 .ag-t .quota.low i { background: var(--amber); }
 .ag-t .quota.out { background: color-mix(in srgb, var(--bad) 25%, var(--panel)); }
 .ag-t .quota.out i { background: var(--bad); }
+/* Use not known (no number, or the window reset since): an empty track, dimmed, never full. */
+.ag-t .quota.unknown { opacity: 0.5; }
 #agents .agent { align-items: flex-start; }
 #agents .agent .mark { margin-top: 2px; }
 

@@ -37,9 +37,17 @@ export function windowLabel(p: PlanReading): string {
   return `${m}-minute limit`;
 }
 
-// percentLeft is what is left of the window, 0 to 100, whole.
-export function percentLeft(p: PlanReading): number {
-  return Math.max(0, Math.min(100, Math.round(100 - p.used_percent)));
+// percentLeft is what is left of the window, 0 to 100, whole, or undefined
+// when the reading carries no number for it: unknown, never full.
+export function percentLeft(p: PlanReading): number | undefined {
+  const used: unknown = p.used_percent;
+  if (typeof used !== 'number' || !Number.isFinite(used)) return undefined;
+  return Math.max(0, Math.min(100, Math.round(100 - used)));
+}
+
+// leftWords is what is left as the line says it: "62% left", or "unknown".
+function leftWords(left: number | undefined): string {
+  return left === undefined ? 'unknown' : `${left}% left`;
 }
 
 const hm = (d: Date) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
@@ -62,10 +70,12 @@ export function isReset(p: PlanReading, now: Date): boolean {
   return !!p.resets_at && new Date(p.resets_at).getTime() <= now.getTime();
 }
 
-// leftNow is what is left of the window as far as is known now: all of it
-// once the window has reset, else the reading's own figure.
-export function leftNow(p: PlanReading, now: Date): number {
-  return isReset(p, now) ? 100 : percentLeft(p);
+// leftNow is what is left of the window as far as is known now: the
+// reading's own figure, or undefined when it is not known. Once the window
+// has reset, what was used since is not known until the next reading, so it
+// is unknown, not full.
+export function leftNow(p: PlanReading, now: Date): number | undefined {
+  return isReset(p, now) ? undefined : percentLeft(p);
 }
 
 // stale says the reading may no longer hold: its window reset since, or it
@@ -82,7 +92,7 @@ export function planLine(p: PlanReading, now: Date): string {
   if (isReset(p, now)) {
     return `${windowLabel(p)} · reset at ${when(new Date(p.resets_at!), now)} · use since then shows after the next turn`;
   }
-  const parts = [windowLabel(p), `${percentLeft(p)}% left`];
+  const parts = [windowLabel(p), leftWords(percentLeft(p))];
   if (p.resets_at && new Date(p.resets_at).getTime() > now.getTime()) parts.push(`resets ${when(new Date(p.resets_at), now)}`);
   if (stale(p, now)) parts.push(`as of ${when(new Date(p.read_at), now)}`);
   return parts.join(' · ');
@@ -102,7 +112,7 @@ export function shortLabel(p: PlanReading): string {
 // "as of" included, are its tooltip (planLine).
 export function shortLine(p: PlanReading, now: Date): string {
   if (isReset(p, now)) return `${shortLabel(p)} · reset at ${when(new Date(p.resets_at!), now)}`;
-  const parts = [shortLabel(p), `${percentLeft(p)}% left`];
+  const parts = [shortLabel(p), leftWords(percentLeft(p))];
   if (p.resets_at && new Date(p.resets_at).getTime() > now.getTime()) parts.push(when(new Date(p.resets_at), now));
   return parts.join(' · ');
 }
@@ -113,15 +123,26 @@ export const PlanUsage: React.FC<{ usage: PlanReading[] | undefined; now?: Date 
   const longest = usage[usage.length - 1];
   const left = leftNow(longest, now);
   const words = planLine(longest, now);
-  // The bar's colour is the tightest limit as it stands now: red at 5% left
-  // or less in any window, yellow at 20% or less. A window that has reset
-  // since its reading counts as full.
-  const least = Math.min(...usage.map((p) => leftNow(p, now)));
-  const tone = least <= 5 ? ' out' : least <= 20 ? ' low' : '';
+  // The bar's colour is the tightest known limit as it stands now: red at 5%
+  // left or less in any window, yellow at 20% or less. A window whose use is
+  // not known (no number, or reset since its reading) does not count. A bar
+  // whose own window is not known shows no fill and says "unknown".
+  const known = usage.map((p) => leftNow(p, now)).filter((n): n is number => n !== undefined);
+  const least = known.length > 0 ? Math.min(...known) : undefined;
+  const tone = least === undefined ? '' : least <= 5 ? ' out' : least <= 20 ? ' low' : '';
   return (
     <>
-      <span className={`quota${tone}`} role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={left} aria-label={words} title={words}>
-        <i style={{ width: `${left}%` }} />
+      <span
+        className={`quota${left === undefined ? ' unknown' : tone}`}
+        role="meter"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={left}
+        aria-valuetext={left === undefined ? 'unknown' : undefined}
+        aria-label={words}
+        title={words}
+      >
+        {left !== undefined && <i style={{ width: `${left}%` }} />}
       </span>
       {usage.length > 1 && <span className="q-l plan-line" title={planLine(shortest, now)}>{shortLine(shortest, now)}</span>}
     </>

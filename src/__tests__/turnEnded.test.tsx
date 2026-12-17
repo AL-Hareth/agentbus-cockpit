@@ -10,7 +10,7 @@ import { App } from '../App';
 import { ApplyPanel, TURN_FINISHING } from '../components/Changes';
 import { LiveDataSource } from '../data/LiveDataSource';
 import { turnNotReady } from '../data/turnNotReady';
-import { ApplyPreview, ApplyState } from '../types';
+import { ApplyPreview, ApplyState, CockpitEvent } from '../types';
 import { click, ev, flush, liveReplay, render } from './helpers';
 
 afterEach(() => vi.restoreAllMocks());
@@ -27,6 +27,14 @@ const finished = [
   ev({ seq: 4, session: 'c1', kind: 'model.responded', turn: 'T1', exchange: 'x1', status: 200, text: 'done' }),
   ev({ seq: 5, session: 'c1', kind: 'turn.completed', turn: 'T1', exchange: 'x1', outcome: 'finished' }),
 ];
+
+// turn.ended as the framework records it (event/event.go, TurnEnded): keyed on
+// its turn, with no session field; job_session names the session control gave
+// the turn's job.
+function turnEnded(seq: number, turn: string, fields: Record<string, unknown> = { job_session: 'c1' }): CockpitEvent {
+  const { session: _none, ...e } = ev({ seq, kind: 'turn.ended', turn, state: 'completed', ...fields });
+  return e as CockpitEvent;
+}
 
 const preview: ApplyPreview = {
   session: 'c1',
@@ -69,7 +77,7 @@ describe('The preview is read on turn.ended', () => {
     await act(async () => push(ev({ seq: 6, session: 'c1', kind: 'turn.completed', turn: 'T1' })));
     await flush();
     expect(getWorkspaceChanges.mock.calls.length).toBe(reads);
-    await act(async () => push(ev({ seq: 7, session: 'c1', kind: 'turn.ended', turn: 'T1' })));
+    await act(async () => push(turnEnded(7, 'T1')));
     await flush();
     expect(getWorkspaceChanges.mock.calls.length).toBe(reads + 1);
     r.unmount();
@@ -91,9 +99,42 @@ describe('The preview is read on turn.ended', () => {
     await flush();
     expect(bar(r.container)).toBeNull();
     ended = true;
-    await act(async () => push(ev({ seq: 8, session: 'c1', kind: 'turn.ended', turn: 'T1' })));
+    await act(async () => push(turnEnded(8, 'T1')));
     await flush();
     expect(bar(r.container)!.querySelector('.ab-text')!.textContent).toBe('2 files changed, not applied');
+    r.unmount();
+  });
+});
+
+describe('turn.ended, which carries no session', () => {
+  it('is matched to the shown session by its job_session', async () => {
+    const getWorkspaceChanges = vi.fn(async () => preview);
+    const { r, push } = await open({ getWorkspaceChanges });
+    const reads = getWorkspaceChanges.mock.calls.length;
+    const e = turnEnded(6, 'T1');
+    expect('session' in e).toBe(false);
+    await act(async () => push(e));
+    await flush();
+    expect(getWorkspaceChanges.mock.calls.length).toBe(reads + 1);
+    r.unmount();
+  });
+  it('with no job_session, is matched by its turn when that turn is shown', async () => {
+    const getWorkspaceChanges = vi.fn(async () => preview);
+    const { r, push } = await open({ getWorkspaceChanges });
+    const reads = getWorkspaceChanges.mock.calls.length;
+    await act(async () => push(turnEnded(6, 'T1', {})));
+    await flush();
+    expect(getWorkspaceChanges.mock.calls.length).toBe(reads + 1);
+    r.unmount();
+  });
+  it("another session's turn.ended reads nothing", async () => {
+    const getWorkspaceChanges = vi.fn(async () => preview);
+    const { r, push } = await open({ getWorkspaceChanges });
+    const reads = getWorkspaceChanges.mock.calls.length;
+    await act(async () => push(turnEnded(6, 'X1', { job_session: 'c2' })));
+    await act(async () => push(turnEnded(7, 'X2', {})));
+    await flush();
+    expect(getWorkspaceChanges.mock.calls.length).toBe(reads);
     r.unmount();
   });
 });
@@ -125,7 +166,7 @@ describe('A preview refused as not ready', () => {
     await flush();
     expect(getWorkspaceChanges.mock.calls.length).toBe(reads);
     answer = () => nothing;
-    await act(async () => push(ev({ seq: 7, session: 'c1', kind: 'turn.ended', turn: 'T1' })));
+    await act(async () => push(turnEnded(7, 'T1')));
     await flush();
     expect(getWorkspaceChanges.mock.calls.length).toBe(reads + 1);
     expect(bar(r.container)).toBeNull();
@@ -203,7 +244,7 @@ describe('An apply refused as not ready', () => {
     expect(panel().textContent).toContain(TURN_FINISHING);
     expect(button(panel(), 'Apply')!.disabled).toBe(true);
     refuse = false;
-    await act(async () => push(ev({ seq: 6, session: 'c1', kind: 'turn.ended', turn: 'T1' })));
+    await act(async () => push(turnEnded(6, 'T1')));
     await flush();
     expect(panel().textContent).not.toContain(TURN_FINISHING);
     expect(button(panel(), 'Apply')!.disabled).toBe(false);

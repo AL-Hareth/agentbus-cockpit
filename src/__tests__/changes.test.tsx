@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App, TURN_END_POLL_MS } from '../App';
 import { UPDATE_WAITING, ApplyPanel, FileChange, groupByFolder, MERGE_REQUEST, REVIEW_REQUEST, reviewRequest, TOO_BIG, TurnChangesTab, turnTooBig } from '../components/Changes';
 import { LiveDataSource } from '../data/LiveDataSource';
-import { ApplyPreview, ApplyState, DiscardState, Turn, TurnChangesPage, TurnDiff, UpdateState } from '../types';
+import { ApplyPreview, ApplyState, CockpitEvent, DiscardState, Turn, TurnChangesPage, TurnDiff, UpdateState } from '../types';
 // getWorkspaceChanges/applyWorkspace/discardWorkspace act on the session's
 // workspace; these tests build sessions without a workspace field, so the
 // cockpit falls back to the session id ('c1') as the workspace.
@@ -660,9 +660,16 @@ describe("A turn's Changes tab", () => {
     await act(async () => push(ev({ seq: 7, session: 'c1', kind: 'run.ended', hold: 'h1' })));
     await flush();
     expect(getTurnChanges.mock.calls.length).toBe(afterChange + 1);
+    // The turn's job ending re-reads it: turn.ended as the framework records
+    // it, with no session and the session in job_session.
+    const afterRun = getTurnChanges.mock.calls.length;
+    const { session: _none, ...ended } = ev({ seq: 8, kind: 'turn.ended', turn: 'T1', state: 'completed', job_session: 'c1' });
+    await act(async () => push(ended as CockpitEvent));
+    await flush();
+    expect(getTurnChanges.mock.calls.length).toBe(afterRun + 1);
     // Another session's event does not re-read this turn.
     const before = getTurnChanges.mock.calls.length;
-    await act(async () => push(ev({ seq: 8, session: 'c2', kind: 'turn.changed', turn: 'X' })));
+    await act(async () => push(ev({ seq: 9, session: 'c2', kind: 'turn.changed', turn: 'X' })));
     await flush();
     expect(getTurnChanges.mock.calls.length).toBe(before);
     r.unmount();
