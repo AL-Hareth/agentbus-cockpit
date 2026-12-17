@@ -122,6 +122,9 @@ function fakeService(opts: {
   // POST /workspaces: the first of the three calls. Without it, a workspace
   // ws_new1 is made from the body.
   workspaces?: (body: unknown) => Response | Promise<Response>;
+  // GET /machine-actions/<id>: a typed folder's check, read while queued.
+  // Without it every action reads done.
+  machineAction?: (id: string) => Response | Promise<Response>;
   // GET /workspaces: the workspace list. Without it the service has none (404).
   workspaceList?: Record<string, unknown>[];
   // POST /sessions: the second call. Without it, session 'new1' is made.
@@ -138,6 +141,8 @@ function fakeService(opts: {
   folders?: unknown[];
   // GET /runners: the machines, one runner each. Without it, 404.
   runners?: unknown[];
+  // GET /runners/<id>: one runner. Without it, 404.
+  oneRunner?: (id: string) => Response;
   // GET /sessions/<id>. Without it the service answers 404.
   oneSession?: (id: string) => Response;
   // Fields added to a turn's GET /turns row, by turn id.
@@ -167,6 +172,8 @@ function fakeService(opts: {
     if (p === '/api/v0/harnesses') return json({ harnesses: opts.agents ?? [] });
     if (p === '/api/v0/folders' && opts.folders) return json({ folders: opts.folders });
     if (p === '/api/v0/runners' && opts.runners) return json({ runners: opts.runners });
+    const rn = p.match(/^\/api\/v0\/runners\/([^/]+)$/);
+    if (rn && method === 'GET' && opts.oneRunner) return opts.oneRunner(decodeURIComponent(rn[1]));
     if (p === '/api/v0/agents' && method === 'GET') return json({ agents: state.saved });
     if (p === '/api/v0/agents' && method === 'POST') {
       const f = body as Record<string, unknown>;
@@ -200,6 +207,11 @@ function fakeService(opts: {
     // A new session is three calls: POST /workspaces, POST /sessions, then
     // POST /turns with the created session. The workspace owns the folder and
     // the mode; the first turn of a fresh session names 'new1'.
+    const ma = p.match(/^\/api\/v0\/machine-actions\/([^/]+)$/);
+    if (ma && method === 'GET') {
+      if (opts.machineAction) return opts.machineAction(decodeURIComponent(ma[1]));
+      return json({ id: decodeURIComponent(ma[1]), kind: 'folder.check', machine: 'con_1', state: 'done', result: { folder_ref: 'fld_1' } });
+    }
     if (p === '/api/v0/workspaces' && method === 'GET' && opts.workspaceList) return json({ workspaces: opts.workspaceList });
     if (p === '/api/v0/workspaces' && method === 'POST') {
       if (opts.workspaces) return opts.workspaces(body);
@@ -1051,7 +1063,7 @@ describe('New session: name, no first message, folders', () => {
       // 202 first (the id is the one the workspace will have), then 201.
       workspaces: () =>
         ++n === 1
-          ? json({ job: 'fj_1', machine: 'con_1', state: 'checking', workspace: 'ws_later' }, 202)
+          ? json({ id: 'ma_1', kind: 'folder.check', machine: 'con_1', state: 'queued', result: { workspace: 'ws_later' } }, 202)
           : json({ workspace: 'ws_later', mode: 'copy' }, 201),
     });
     const { r, dialog } = await openDialog(svc);
@@ -1068,6 +1080,8 @@ describe('New session: name, no first message, folders', () => {
       await vi.advanceTimersByTimeAsync(FOLDER_CHECK_POLL_MS);
     });
     await settle();
+    // The check was read at its machine action, then the POST sent once more.
+    expect(svc.reqs.filter((q) => q.method === 'GET' && q.path === '/api/v0/machine-actions/ma_1')).toHaveLength(1);
     expect(workspacePosts(svc)).toHaveLength(2);
     expect(r.container.querySelector('.new-dialog')).toBeNull();
     // The session is made in the 201's workspace when the first message goes.
@@ -1088,8 +1102,11 @@ describe('New session: name, no first message, folders', () => {
       agents: AGENTS,
       workspaces: () =>
         ++n === 1
-          ? json({ job: 'fj_1', machine: 'con_1', state: 'checking', workspace: 'ws_later' }, 202)
-          : json({ error: 'the folder does not exist on that machine' }, 400),
+          ? json({ id: 'ma_1', kind: 'folder.check', machine: 'con_1', state: 'queued', result: { workspace: 'ws_later' } }, 202)
+          : json({ error: 'not sent again after a refusal' }, 500),
+      // The check ends refused, in the machine's words.
+      machineAction: (id) =>
+        json({ id, kind: 'folder.check', machine: 'con_1', state: 'refused', refused: 'the folder does not exist on that machine' }),
     });
     const { r, dialog } = await openDialog(svc);
     await setValue(dialog.querySelector('input[name="folder"]'), '/Users/ana/nope');
@@ -1103,6 +1120,9 @@ describe('New session: name, no first message, folders', () => {
     expect(back.querySelector('.form-error')?.textContent).toBe('That folder does not exist.');
     expect(back.querySelector('.nd-checking')).toBeNull();
     expect(sessionBody(svc)).toBeUndefined();
+    // The check was read at its machine action, and the POST not sent again.
+    expect(svc.reqs.filter((q) => q.method === 'GET' && q.path === '/api/v0/machine-actions/ma_1')).toHaveLength(1);
+    expect(workspacePosts(svc)).toHaveLength(1);
     r.unmount();
   });
 
@@ -2548,6 +2568,29 @@ describe('New session: the machine, then a folder on it', () => {
     const svc = fakeService({ sessions: [row('s1')], events: { s1: oneTurn('s1', 'hi') }, agents: AGENTS, folders: FOLDERS, runners: MACHINES });
     const { r, dialog } = await openDialog(svc);
     expect(selectIn(dialog, 'machine')!.value).toBe('con_c');
+    r.unmount();
+  });
+
+  it('a runner.reported event reads that one runner again and puts its row in place', async () => {
+    const svc = fakeService({
+      sessions: [row('s1')],
+      events: { s1: oneTurn('s1', 'hi') },
+      agents: AGENTS,
+      folders: FOLDERS,
+      runners: MACHINES,
+      // box has come online since the list was read: a new report.
+      oneRunner: (id) => (id === 'run_box' ? json({ ...machine('box', 'con_b', true), generation: 2 }) : json({ error: 'no runner by that id' }, 404)),
+    });
+    const { r, dialog } = await openDialog(svc);
+    expect((await optionsOf(dialog, 'machine')).find((o) => o[0] === 'con_b')).toEqual(['con_b', 'box', true]);
+    const lists = () => svc.reqs.filter((q) => q.method === 'GET' && q.path === '/api/v0/runners').length;
+    const before = lists();
+    await svc.send({ id: 'evt_rr', kind: 'runner.reported', time: '2026-11-12T08:01:00Z', session: '', runner: 'run_box' } as CockpitEvent);
+    await settle();
+    expect(svc.reqs.filter((q) => q.method === 'GET' && q.path === '/api/v0/runners/run_box')).toHaveLength(1);
+    // Only that runner is read; the list is not.
+    expect(lists()).toBe(before);
+    expect((await optionsOf(dialog, 'machine')).find((o) => o[0] === 'con_b')).toEqual(['con_b', 'box', false]);
     r.unmount();
   });
 

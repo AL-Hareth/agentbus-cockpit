@@ -379,6 +379,13 @@ export interface RunnerInfo {
   os?: string;
   arch?: string;
   harnesses: RunnerHarness[];
+  // Its report's folders, as GET /api/v0/folders lists them. Absent from a
+  // service before machine actions.
+  folders?: FolderInfo[];
+  // The report's generation: the runner's own counter, which grows with each
+  // report that replaces the last. The same generation is the same report.
+  // Absent before its first report.
+  generation?: number;
 }
 
 // A machine that ran agentbus login and waits for the person, from pending
@@ -399,6 +406,22 @@ export interface PendingMachine {
 export interface RunnersRead {
   runners: RunnerInfo[];
   pending: PendingMachine[];
+  // Control's record: its size on disk and the free space beside it. null
+  // when control cannot read it; absent from an older service.
+  record?: RecordSize | null;
+}
+
+// Control's record size, from record in GET /api/v0/runners.
+export interface RecordSize {
+  data_folder: string;
+  file_bytes: number;
+  used_bytes: number;
+  reusable_bytes: number;
+  growth_per_day: number | null;
+  measured_since: string | null;
+  free_disk_bytes: number;
+  low_disk: boolean;
+  warning?: string;
 }
 
 // Which build the service is, from GET /api/v0/version.
@@ -962,11 +985,11 @@ export interface DataSource {
   // The folders the runners own (GET /api/v0/folders), each by its
   // reference and name.
   listFolders?(): Promise<FolderInfo[]>;
-  // A folder's child folders, listed by its machine's runner (POST
-  // /api/v0/folder-lists, data/folderBrowse.ts). No path: the machine's home.
+  // A folder's child folders, listed by its machine's runner (machine action
+  // folder.list, data/folderBrowse.ts). No path: the machine's home.
   browseFolder?(req: { machine?: string; path?: string }): Promise<FolderListing>;
-  // Makes the folder name inside path on its machine (POST
-  // /api/v0/folder-makes); resolves to the new folder's path.
+  // Makes the folder name inside path on its machine (machine action
+  // folder.make); resolves to the new folder's path.
   makeFolder?(req: { machine?: string; path: string; name: string }): Promise<string>;
   // The machines control knows, one runner each (GET /api/v0/runners). null
   // when the service has no such route.
@@ -976,6 +999,9 @@ export interface DataSource {
   // it shows, refuse it, or remove an offline runner. Each rejects with the
   // API's own words.
   readRunners?(): Promise<RunnersRead | null>;
+  // One runner (GET /api/v0/runners/{id}), read again on its runner.reported
+  // event. null when the service does not know it.
+  getRunner?(id: string): Promise<RunnerInfo | null>;
   approveMachine?(id: string, code: string): Promise<void>;
   refuseMachine?(id: string): Promise<void>;
   removeRunner?(id: string): Promise<void>;

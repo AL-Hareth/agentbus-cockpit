@@ -63,11 +63,21 @@ export interface LiveDataSourceConfig {
   // How long to wait for stream headers or for the next bytes of an open
   // stream. The service sends a ping every 15 seconds; default 45000.
   idleMs?: number;
-  // A typed folder's check (POST /api/v0/workspaces answered 202): how often
-  // the same POST is sent again, and how long before the cockpit gives up.
-  // Defaults 500 and 30000.
+  // A typed folder's check (POST /api/v0/workspaces or /sessions answered
+  // 202 with a machine action), and Browse: how often the action is read
+  // again, and how long before the cockpit gives up. Defaults 500 and 30000.
   folderCheckPollMs?: number;
   folderCheckTimeoutMs?: number;
+}
+
+// A folder.check machine action, as a typed folder's 202 and GET
+// /api/v0/machine-actions/{id} give it. result.workspace names the workspace
+// a POST /api/v0/workspaces check makes, from the start.
+interface CheckAction {
+  id: string;
+  state?: string;
+  refused?: string;
+  result?: { workspace?: string; folder_ref?: string; folder_refs?: string[] };
 }
 
 interface Snapshot {
@@ -794,13 +804,11 @@ export class LiveDataSource implements DataSource {
   // the workspace's id, once it exists.
   //
   // A typed path is checked by its machine's runner first. The service then
-  // answers 202 {job, machine, state: "checking", workspace}: that workspace id
-  // does not exist yet, so it is never used. The same POST, with the same
-  // idempotency_key, is sent again every folderCheckPollMs until it answers
-  // 201 (the workspace, made) or 400 (the check's refusal, thrown as the
-  // service's words). A typed path therefore always carries a key; one is
-  // made here when the request has none. req.onChecking is called once, on the
-  // first 202. A folder_ref alone answers 201 at once, as before.
+  // answers 202 with a folder.check machine action (postChecked), whose
+  // result.workspace names the workspace it makes. A typed path therefore
+  // always carries a key; one is made here when the request has none.
+  // req.onChecking is called once, on the first 202. A folder_ref alone
+  // answers 201 at once, as before.
   async createWorkspace(req: SessionSetup): Promise<string> {
     const wsBody: Record<string, unknown> = {};
     if (req.folders && req.folders.length > 1) wsBody.folders = req.folders;
@@ -813,18 +821,29 @@ export class LiveDataSource implements DataSource {
     const typed = 'folder' in wsBody || 'folders' in wsBody;
     const key = req.idempotency_key || (typed ? newKey() : undefined);
     if (key) wsBody.idempotency_key = key;
-    const ws = await this.postChecked<{ workspace: string }>('/api/v0/workspaces', wsBody, req.onChecking);
-    return ws.workspace;
+    const ws = await this.postChecked<{ workspace?: string }>('/api/v0/workspaces', wsBody, req.onChecking);
+    if (ws.body.workspace) return ws.body.workspace;
+    if (ws.action?.result?.workspace) return ws.action.result.workspace;
+    throw new Error('the service named no workspace');
   }
 
   // A POST that names a folder its machine may check first. While it checks,
-  // the service answers 202; the same POST, with the same idempotency_key, is
-  // sent again every folderCheckPollMs until it answers anything else, which
-  // is returned (2xx) or thrown in the service's words. onChecking is called
-  // once, on the first 202.
-  private async postChecked<T>(path: string, body: Record<string, unknown>, onChecking?: () => void): Promise<T> {
+  // the service answers 202 with a folder.check machine action: its id in
+  // id, and for a workspace, the workspace it makes in result.workspace. The
+  // action is read at GET /api/v0/machine-actions/{id} every
+  // folderCheckPollMs while it is queued. Refused throws its reason, in the
+  // service's words. Done sends the same POST, with the same
+  // idempotency_key, once more, and its answer is returned (2xx) or thrown
+  // in the service's words; a second 202 is waited on the same way.
+  // onChecking is called once, on the first 202.
+  private async postChecked<T>(
+    path: string,
+    body: Record<string, unknown>,
+    onChecking?: () => void
+  ): Promise<{ body: T; action?: CheckAction }> {
     const deadline = Date.now() + this.folderCheckTimeoutMs;
     let told = false;
+    let action: CheckAction | undefined;
     for (;;) {
       const res = await fetch(`${this.baseUrl}${path}`, {
         method: 'POST',
@@ -833,17 +852,33 @@ export class LiveDataSource implements DataSource {
       });
       if (res.status !== 202) {
         if (!res.ok) throw Object.assign(new Error(await apiError(res)), { status: res.status });
-        return (await res.json()) as T;
+        return { body: (await res.json()) as T, action };
       }
-      // 202: the machine is still checking the folder.
-      await res.body?.cancel().catch(() => undefined);
+      // 202: the machine is checking the folder, as a machine action.
+      const got = (await res.json().catch(() => ({}))) as CheckAction;
+      if (!got.id) throw new Error('the service named no machine action');
+      action = got;
       if (!told) {
         told = true;
         onChecking?.();
       }
+      action = await this.checkDone(action, deadline);
+    }
+  }
+
+  // checkDone reads machine action a until it is no longer queued, and
+  // returns it done. A refused action throws its reason.
+  private async checkDone(a: CheckAction, deadline: number): Promise<CheckAction> {
+    let cur = a;
+    for (;;) {
+      if (cur.state === 'refused' || cur.refused) throw new Error(cur.refused || 'the machine refused the folder; send it again');
+      if (cur.state === 'done') return { ...a, ...cur, result: { ...a.result, ...cur.result } };
       if (Date.now() + this.folderCheckPollMs > deadline)
         throw new Error('the machine did not check the folder in time; send it again');
       await new Promise((r) => setTimeout(r, this.folderCheckPollMs));
+      const r = await fetch(`${this.baseUrl}/api/v0/machine-actions/${encodeURIComponent(a.id)}`, { headers: this.headers() });
+      if (!r.ok) throw new Error(await apiError(r));
+      cur = (await r.json()) as CheckAction;
     }
   }
 
@@ -878,7 +913,7 @@ export class LiveDataSource implements DataSource {
     if (req.title) sBody.title = req.title;
     const key = req.idempotency_key || (req.folder ? newKey() : undefined);
     if (key) sBody.idempotency_key = key;
-    const session = await this.postChecked<{ session: string }>('/api/v0/sessions', sBody, req.onChecking);
+    const { body: session } = await this.postChecked<{ session: string }>('/api/v0/sessions', sBody, req.onChecking);
     const tBody: Record<string, unknown> = { session: session.session, agent: req.agent, prompt: req.prompt };
     if (req.model) tBody.model = req.model;
     if (key) tBody.idempotency_key = key;
@@ -1144,7 +1179,17 @@ export class LiveDataSource implements DataSource {
     return {
       runners: Array.isArray(body?.runners) ? body.runners : [],
       pending: Array.isArray(body?.pending) ? body.pending : [],
+      ...(body && 'record' in body ? { record: body.record ?? null } : {}),
     };
+  }
+
+  // GET /api/v0/runners/{id}: one runner, as a row of GET /api/v0/runners.
+  // null when the service does not know it (404).
+  async getRunner(id: string): Promise<RunnerInfo | null> {
+    const res = await fetch(`${this.baseUrl}/api/v0/runners/${encodeURIComponent(id)}`, { headers: this.headers() });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(await apiError(res));
+    return (await res.json()) as RunnerInfo;
   }
 
   // POST /api/v0/runners/pending/{id}/approve, with the code the machine shows.

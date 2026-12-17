@@ -281,6 +281,9 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
   const refreshQueue = queueView?.refresh;
   const refreshQueueRef = useRef(refreshQueue);
   refreshQueueRef.current = refreshQueue;
+  // A runner.reported event reads that one runner again (set below, once the
+  // runners are read).
+  const runnerReportedRef = useRef<(id: string) => void>(() => undefined);
 
   // Every session from one snapshot, newest activity first. The Sessions
   // column lists all of them, whatever agent is selected: a session can use
@@ -788,6 +791,11 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
           }
           return;
         }
+        // A runner's report changed: read that runner again, not the list.
+        if (event.kind === 'runner.reported') {
+          if (typeof event.runner === 'string' && event.runner) runnerReportedRef.current(event.runner);
+          return;
+        }
         if (event.kind === 'events.dropped') setSettingsChanges((cur) => bumpSettings(cur, SETTINGS_NAMES));
         const live = addLiveEvent(liveTurnsRef.current, event);
         if (live.next !== liveTurnsRef.current) {
@@ -1112,6 +1120,14 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
   // The runners, with the machines waiting for approval; read often while
   // the Machines page lists them.
   const runners = useRunners(loadRunners, page === 'machines' ? RUNNERS_PAGE_POLL_MS : undefined);
+  const patchRunnerRow = runners.patch;
+  runnerReportedRef.current = (id: string) => {
+    if (!dataSource.getRunner || !patchRunnerRow) return;
+    dataSource.getRunner(id).then(
+      (row) => row && patchRunnerRow(row),
+      () => undefined // the next read of the list shows it
+    );
+  };
   const firstStep =
     canStart && allSessions
       ? nextStep(savedAgents, dataSource.listSubscriptions ? subs : null, allSessions.length, runners.runners)

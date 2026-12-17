@@ -89,63 +89,80 @@ async function browse() {
 describe('the data module', () => {
   const http = { baseUrl: BASE, headers: { Authorization: 'Bearer t' }, pollMs: 0, timeoutMs: 1000 };
 
-  it('lists a folder: posts folder-lists (no path for home), then reads the check until it has answered', async () => {
+  // A POST of a machine action of kind (folder.list or folder.make), as the
+  // mocks below see it.
+  const posted = (url: string, init: RequestInit | undefined, kind: string) =>
+    url.endsWith(FOLDER_BROWSE_API.actions) && (JSON.parse(String(init?.body ?? '{}')) as { kind?: string }).kind === kind;
+
+  it('lists a folder: posts a folder.list action (no path for home), then reads it until it has answered', async () => {
     const calls: { url: string; body?: unknown }[] = [];
     let reads = 0;
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
       calls.push({ url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-      if (url.endsWith(FOLDER_BROWSE_API.list)) return json({ job: 'chk_1' }, 202);
+      if (posted(url, init, FOLDER_BROWSE_API.list)) return json({ id: 'ma_1', kind: 'folder.list', machine: 'con_1', state: 'queued' }, 202);
       reads++;
-      return json(reads === 1 ? { state: 'checking' } : { state: 'listed', path: HOME, parent: '/Users', home: HOME, folders: ['b', 'a'] });
+      return json(
+        reads === 1
+          ? { id: 'ma_1', state: 'queued' }
+          : { id: 'ma_1', state: 'done', result: { path: HOME, parent: '/Users', home: HOME, folders: ['b', 'a'] } }
+      );
     });
     expect(await listFolder(http, { machine: 'con_1' })).toEqual({ path: HOME, parent: '/Users', home: HOME, folders: ['a', 'b'] });
-    expect(calls[0]).toEqual({ url: `${BASE}/api/v0/folder-lists`, body: { machine: 'con_1' } });
-    expect(calls.slice(1).map((c) => c.url)).toEqual([`${BASE}/api/v0/folder-checks/chk_1`, `${BASE}/api/v0/folder-checks/chk_1`]);
+    expect(calls[0]).toEqual({ url: `${BASE}/api/v0/machine-actions`, body: { kind: 'folder.list', input: {}, machine: 'con_1' } });
+    expect(calls.slice(1).map((c) => c.url)).toEqual([`${BASE}/api/v0/machine-actions/ma_1`, `${BASE}/api/v0/machine-actions/ma_1`]);
   });
 
-  it('makes a folder: posts folder-makes with the folder shown and the name, and answers its path', async () => {
+  it('makes a folder: posts a folder.make action with the folder shown and the name, and answers its path', async () => {
     const bodies: unknown[] = [];
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
-      if (url.endsWith(FOLDER_BROWSE_API.make)) {
+      if (posted(url, init, FOLDER_BROWSE_API.make)) {
         bodies.push(JSON.parse(String(init!.body)));
-        return json({ job: 'chk_2' }, 202);
+        return json({ id: 'ma_2', state: 'queued' }, 202);
       }
-      return json({ state: 'made', path: `${HOME}/x` });
+      return json({ id: 'ma_2', state: 'done', result: { path: `${HOME}/x` } });
     });
     expect(await makeFolder(http, { machine: 'con_1', path: HOME, name: 'x' })).toBe(`${HOME}/x`);
-    expect(bodies).toEqual([{ machine: 'con_1', path: HOME, name: 'x' }]);
+    expect(bodies).toEqual([{ kind: 'folder.make', input: { path: HOME, name: 'x' }, machine: 'con_1' }]);
   });
 
-  it("a refused check rejects with the service's refused text", async () => {
-    vi.stubGlobal('fetch', async (url: string) =>
-      url.endsWith(FOLDER_BROWSE_API.make) ? json({ job: 'chk_3' }, 202) : json({ state: 'refused', refused: 'a folder of that name is already there' })
+  it("a refused action rejects with the service's refused text", async () => {
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) =>
+      posted(url, init, FOLDER_BROWSE_API.make)
+        ? json({ id: 'ma_3', state: 'queued' }, 202)
+        : json({ id: 'ma_3', state: 'refused', refused: 'a folder of that name is already there' })
     );
     await expect(makeFolder(http, { path: HOME, name: 'x' })).rejects.toThrow('a folder of that name is already there');
   });
 
-  it('a check read too late reads refused, and rejects in its words', async () => {
-    vi.stubGlobal('fetch', async (url: string) =>
-      url.endsWith(FOLDER_BROWSE_API.list) ? json({ job: 'j' }, 202) : json({ state: 'refused', refused: 'this listing is too old; list the folder again' })
+  it('an action read too late reads refused, and rejects in its words', async () => {
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) =>
+      posted(url, init, FOLDER_BROWSE_API.list)
+        ? json({ id: 'j', state: 'queued' }, 202)
+        : json({ id: 'j', state: 'refused', refused: 'this listing is too old; list the folder again' })
     );
     await expect(listFolder(http, { path: HOME })).rejects.toThrow('list the folder again');
   });
 
   it('a listing at the root has no parent, and keeps more when names were cut', async () => {
-    vi.stubGlobal('fetch', async (url: string) =>
-      url.endsWith(FOLDER_BROWSE_API.list) ? json({ job: 'j' }, 202) : json({ state: 'listed', path: '/', home: HOME, folders: [], more: true })
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) =>
+      posted(url, init, FOLDER_BROWSE_API.list)
+        ? json({ id: 'j', state: 'queued' }, 202)
+        : json({ id: 'j', state: 'done', result: { path: '/', home: HOME, folders: [], more: true } })
     );
     expect(await listFolder(http, { path: '/' })).toEqual({ path: '/', home: HOME, folders: [], more: true });
   });
 
   it('the live source reaches the routes through the module', async () => {
     const urls: string[] = [];
-    vi.stubGlobal('fetch', async (url: string) => {
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
       urls.push(url);
-      return url.endsWith('/folder-lists') ? json({ job: 'c' }, 202) : json({ state: 'listed', path: HOME, parent: '/Users', home: HOME, folders: [] });
+      return posted(url, init, FOLDER_BROWSE_API.list)
+        ? json({ id: 'c', state: 'queued' }, 202)
+        : json({ id: 'c', state: 'done', result: { path: HOME, parent: '/Users', home: HOME, folders: [] } });
     });
     const src = new LiveDataSource({ baseUrl: BASE, token: 't', folderCheckPollMs: 0 });
     expect((await src.browseFolder({})).path).toBe(HOME);
-    expect(urls).toEqual([`${BASE}/api/v0/folder-lists`, `${BASE}/api/v0/folder-checks/c`]);
+    expect(urls).toEqual([`${BASE}/api/v0/machine-actions`, `${BASE}/api/v0/machine-actions/c`]);
   });
 
   it('refuses an empty name, or one with "/"', () => {
@@ -359,17 +376,20 @@ describe('Choose a folder', () => {
     // The real data module behind the dialog: the listing of home by its
     // path (a path part's click) never answers, so it stays loading.
     const urls: string[] = [];
+    const kinds: string[] = [];
     vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
       urls.push(url);
-      if (url.endsWith(FOLDER_BROWSE_API.list)) {
-        const path = (JSON.parse(String(init!.body)) as { path?: string }).path;
-        return Promise.resolve(json({ job: path === HOME ? 'hang' : `l:${path ?? ''}` }, 202));
+      const sent = init?.body ? (JSON.parse(String(init.body)) as { kind?: string; input?: { path?: string } }) : {};
+      if (sent.kind) kinds.push(sent.kind);
+      if (sent.kind === FOLDER_BROWSE_API.list) {
+        const path = sent.input?.path;
+        return Promise.resolve(json({ id: path === HOME ? 'hang' : `l:${path ?? ''}`, state: 'queued' }, 202));
       }
-      if (url.endsWith(FOLDER_BROWSE_API.make)) return Promise.resolve(json({ job: 'm' }, 202));
+      if (sent.kind === FOLDER_BROWSE_API.make) return Promise.resolve(json({ id: 'm', state: 'queued' }, 202));
       if (url.endsWith('/hang')) return new Promise<Response>(() => {});
-      if (url.endsWith('/m')) return Promise.resolve(json({ state: 'made', path: `${HOME}/Sites/x` }));
+      if (url.endsWith('/m')) return Promise.resolve(json({ id: 'm', state: 'done', result: { path: `${HOME}/Sites/x` } }));
       const path = decodeURIComponent(url.slice(url.indexOf('/l%3A') + 5)) || HOME;
-      return Promise.resolve(json({ state: 'listed', ...listing(path) }));
+      return Promise.resolve(json({ state: 'done', result: listing(path) }));
     });
     const src = new LiveDataSource({ baseUrl: BASE, token: 't', folderCheckPollMs: 0 });
     await render(
@@ -398,7 +418,7 @@ describe('Choose a folder', () => {
       box().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     });
     await flush();
-    expect(urls.filter((u) => u.endsWith(FOLDER_BROWSE_API.make))).toEqual([]);
+    expect(kinds.filter((k) => k === FOLDER_BROWSE_API.make)).toEqual([]);
   });
 
   it("closes when the dialog's machine changes while it is open", async () => {

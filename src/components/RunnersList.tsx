@@ -15,6 +15,9 @@ export interface RunnersState {
   error: string | null;
   pending?: PendingMachine[];
   reload?: () => void;
+  // patch puts one runner's row, read again (GET /api/v0/runners/{id}), in
+  // place of its row; a runner not listed yet is added.
+  patch?: (row: RunnerInfo) => void;
 }
 
 // useRunners reads the runners, and again every RUNNERS_POLL_MS (or every
@@ -26,6 +29,7 @@ export function useRunners(load?: () => Promise<RunnerInfo[] | RunnersRead | nul
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
   const reload = useCallback(() => setTick((n) => n + 1), []);
+  const patch = useCallback((row: RunnerInfo) => setRunners((cur) => patchRunner(cur, row)), []);
 
   useEffect(() => {
     if (!load) {
@@ -57,5 +61,19 @@ export function useRunners(load?: () => Promise<RunnerInfo[] | RunnersRead | nul
       clearInterval(timer);
     };
   }, [load, fast, tick]);
-  return { runners, error, pending, reload };
+  return { runners, error, pending, reload, patch };
+}
+
+// patchRunner puts row in place of its runner's row in list. A row of an
+// older generation (a read that came back late) is an older report, so the
+// list stays as it is.
+export function patchRunner<L extends RunnerInfo[] | null | undefined>(list: L, row: RunnerInfo): L | RunnerInfo[] {
+  if (!list) return list;
+  const i = list.findIndex((r) => r.id === row.id);
+  if (i < 0) return [...list, row];
+  const old = list[i];
+  if (old.generation !== undefined && row.generation !== undefined && row.generation < old.generation) return list;
+  const next = list.slice();
+  next[i] = row;
+  return next;
 }

@@ -3,6 +3,8 @@
 For people and coding agents who change the AgentBus cockpit. `CLAUDE.md` is a symlink to this
 file, so every agent reads the same text. Keep it a symlink.
 
+If `AGENTS.local.md` exists in this folder, read it too.
+
 ## What this repository is
 
 The browser cockpit for [AgentBus](https://github.com/staysup/agentbus). It shows sessions, turns,
