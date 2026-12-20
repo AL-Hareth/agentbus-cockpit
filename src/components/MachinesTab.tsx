@@ -101,7 +101,7 @@ export function useMachines(m: MachinesProps | undefined): { list: React.ReactNo
   };
   const list = (
     <>
-      {waiting.length > 0 && <PendingList pending={waiting} selected={shownPending?.id} onSelect={setPicked} />}
+      {waiting.length > 0 && <PendingList pending={waiting} runners={runners ?? []} selected={shownPending?.id} onSelect={setPicked} />}
       {/* A heading only beside another group. */}
       {waiting.length > 0 && <div className="pg-ctl-h">Machines</div>}
       {runners === undefined && !error && <p className="empty runners-none">{LOADING}</p>}
@@ -113,7 +113,7 @@ export function useMachines(m: MachinesProps | undefined): { list: React.ReactNo
     </>
   );
   const detail = shownPending ? (
-    <PendingDetail key={shownPending.id} p={shownPending} actions={actions} onDone={after} />
+    <PendingDetail key={shownPending.id} p={shownPending} moves={movedBy(shownPending, runners ?? [])} actions={actions} onDone={after} />
   ) : shown ? (
     <RunnerDetail
       key={shown.id}
@@ -287,9 +287,16 @@ export const TurnsAtOnce: React.FC<{ r: RunnerInfo; set?: (id: string, n: number
   );
 };
 
+// The listed machine a waiting sign-in names, if any: approving it moves
+// that machine to the new sign-in.
+export function movedBy(p: PendingMachine, runners: RunnerInfo[]): RunnerInfo | undefined {
+  return p.machine ? runners.find((r) => r.id === p.machine || r.machine === p.machine) : undefined;
+}
+
 // The machines waiting for approval, as rows above the runners.
-const PendingList: React.FC<{ pending: PendingMachine[]; selected?: string; onSelect: (id: string) => void }> = ({
+const PendingList: React.FC<{ pending: PendingMachine[]; runners: RunnerInfo[]; selected?: string; onSelect: (id: string) => void }> = ({
   pending,
+  runners,
   selected,
   onSelect,
 }) => (
@@ -297,6 +304,7 @@ const PendingList: React.FC<{ pending: PendingMachine[]; selected?: string; onSe
     <div className="pg-ctl-h">Waiting for approval</div>
     {pending.map((p) => {
       const on = selected === p.id;
+      const moves = movedBy(p, runners);
       return (
         <button
           type="button"
@@ -304,7 +312,7 @@ const PendingList: React.FC<{ pending: PendingMachine[]; selected?: string; onSe
           className={`prow pick runner pending${on ? ' on' : ''}`}
           data-pending={p.id}
           aria-current={on}
-          title={p.id}
+          title={p.machine ?? p.id}
           onClick={() => onSelect(p.id)}
         >
           <span className="pr-n">
@@ -317,6 +325,12 @@ const PendingList: React.FC<{ pending: PendingMachine[]; selected?: string; onSe
             {STATE.waiting}
             <Sep />
             asked {formatAgo(p.asked) || 'now'}
+            {moves && (
+              <>
+                <Sep />
+                moves {moves.name}
+              </>
+            )}
           </span>
         </button>
       );
@@ -325,7 +339,7 @@ const PendingList: React.FC<{ pending: PendingMachine[]; selected?: string; onSe
 );
 
 // One waiting machine: what it reported, and Approve with its code, or Refuse.
-const PendingDetail: React.FC<{ p: PendingMachine; actions?: RunnerActions; onDone: () => void }> = ({ p, actions, onDone }) => {
+const PendingDetail: React.FC<{ p: PendingMachine; moves?: RunnerInfo; actions?: RunnerActions; onDone: () => void }> = ({ p, moves, actions, onDone }) => {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -353,10 +367,24 @@ const PendingDetail: React.FC<{ p: PendingMachine; actions?: RunnerActions; onDo
       />
       <div className="colbody pg-body">
         <p className="pg-note">
-          This machine ran <code>agentbus login</code>. It takes no work until you approve it. Type the code it shows.
+          This machine ran <code>agentbus join</code>. It takes no work until you approve it. Type the code it shows.
         </p>
         <table className="grid pg-kv">
           <tbody>
+            {p.machine && (
+              <tr>
+                <td>Machine</td>
+                <td>
+                  <code>{p.machine}</code>
+                  {moves && (
+                    <>
+                      {' '}
+                      <Sep /> listed as {moves.name}: approving moves it to this sign-in
+                    </>
+                  )}
+                </td>
+              </tr>
+            )}
             <tr>
               <td>OS</td>
               <td>{p.os ? <span className="rn-chip">{[p.os, p.arch].filter(Boolean).join(' ')}</span> : <span className="dim">not reported</span>}</td>
@@ -546,12 +574,14 @@ const RunnerDetail: React.FC<{
               </td>
             </tr>
           )}
-          <tr>
-            <td>Id</td>
-            <td>
-              <code>{r.id}</code>
-            </td>
-          </tr>
+          {r.id !== r.machine && (
+            <tr>
+              <td>Id</td>
+              <td>
+                <code>{r.id}</code>
+              </td>
+            </tr>
+          )}
         </tbody>
       </table>
       {!connector && folders.length > 0 && (

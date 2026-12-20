@@ -79,7 +79,7 @@ describe('The agent form and the list of models', () => {
       (container.querySelector('form.agent-form') as HTMLFormElement).requestSubmit();
     });
     await flush();
-    expect(createAgent).toHaveBeenCalledWith({ name: 'Codex', harness: 'codex', access: 'subscription', mode: 'direct' });
+    expect(createAgent).toHaveBeenCalledWith({ name: 'Codex', harness: 'codex', access: 'subscription', mode: 'direct', home: 'person' });
   });
 
   it("says an empty model is the tool's default when the list has none, and takes a typed id", async () => {
@@ -253,6 +253,7 @@ describe('OpenRouter model picker', () => {
       access: 'openrouter',
       model: 'x-ai/grok-4.7',
       mode: 'direct',
+      home: 'person',
     });
   });
 
@@ -282,7 +283,7 @@ describe('OpenRouter model picker', () => {
       (container.querySelector('form.agent-form') as HTMLFormElement).requestSubmit();
     });
     await flush();
-    expect(createAgent).toHaveBeenCalledWith(expect.objectContaining({ access: 'openrouter', model: 'qwen/qwen3-coder:free', mode: 'direct' }));
+    expect(createAgent).toHaveBeenCalledWith(expect.objectContaining({ access: 'openrouter', model: 'qwen/qwen3-coder:free', mode: 'direct', home: 'person' }));
   });
 
   it('says when the catalogue is empty, and leaves an API-key model as a fixed list', async () => {

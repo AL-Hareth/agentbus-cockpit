@@ -4,6 +4,7 @@ import type { FolderInfo } from './data/folders';
 import type { FolderListing } from './data/folderBrowse';
 import type { TurnState } from './data/turnState';
 import type { MessageState, Sent } from './data/steer';
+import type { AgentCreate, AgentPackage, MadeFrom, PackageSummary } from './data/packages';
 export interface Usage {
   input_tokens: number;
   output_tokens: number;
@@ -352,8 +353,9 @@ export interface RunnerInfo {
   // runner: the one program of its machine, which holds its folders and runs
   // their sessions. connector: one from before 0.5, which takes no work.
   role: string;
-  // The machine's id: a new session on it names it as machine. Absent
-  // before its first report, and from a service before 0.5.
+  // The machine's id: a new session on it names it as machine. From 0.7.1
+  // the same as id (con_), which every route takes. Absent from a service
+  // before 0.5.
   machine?: string;
   // It asked control for work in the last minute.
   online: boolean;
@@ -388,16 +390,22 @@ export interface RunnerInfo {
   generation?: number;
 }
 
-// A machine that ran agentbus login and waits for the person, from pending
+// A machine that ran agentbus join and waits for the person, from pending
 // in GET /api/v0/runners. Its code is never in the list: the person types
 // the one the machine shows.
 export interface PendingMachine {
+  // The sign-in's id (lgn_): approve or refuse it by this.
   id: string;
+  // The machine's id it asks to sign in as (con_). When a listed runner has
+  // it, approving moves that machine to this sign-in. Absent when the
+  // request named none, and from a service before 0.7.1.
+  machine?: string;
   name: string;
   os?: string;
   arch?: string;
   labels: string[];
-  capacity: number;
+  // Not in the 0.7.1 pending row; kept for an older service.
+  capacity?: number;
   asked: string;
   expires: string;
 }
@@ -444,7 +452,14 @@ export interface AgentFields {
   // Where its sessions run: direct, copy or sandbox (0.6.15, data/agentMode.ts).
   // Always sent: POST /api/v0/agents requires it.
   mode: WorkspaceMode;
+  // Whose setup its turns use (0.7.1, data/agentHome.ts): person, the
+  // person's own (the default), or agent, a home of its own. Sent on POST
+  // only: a PUT that changes it gets 400.
+  home?: AgentHome;
 }
+
+// An agent's home: the person's own setup, or the agent's own.
+export type AgentHome = 'person' | 'agent';
 
 // A saved agent, from GET /api/v0/agents. A turn names it by id.
 export interface SavedAgent extends Omit<AgentFields, 'mode'> {
@@ -453,6 +468,9 @@ export interface SavedAgent extends Omit<AgentFields, 'mode'> {
   id: string;
   created?: string;
   updated?: string;
+  // The package it was made from, once, read-only (DESIGN_packages 6.2).
+  // Absent on an agent made without one.
+  from?: MadeFrom;
 }
 
 // POST /api/v0/turns: a saved agent and a folder, with the first message.
@@ -1032,7 +1050,11 @@ export interface DataSource {
   // Where a queued message's turn stands, by the session and turn
   // POST /api/v0/turns answered with.
   queuedTurn?(session: string, turn: string): Promise<QueuedTurn>;
-  createAgent?(f: AgentFields): Promise<SavedAgent>;
+  createAgent?(f: AgentCreate): Promise<SavedAgent>;
+  // GET /api/v0/packages?kind=agent: the agent packages; [] when the service
+  // has no packages route (404). GET /api/v0/packages/agent/{name}: one.
+  listAgentPackages?(): Promise<PackageSummary[]>;
+  getAgentPackage?(name: string): Promise<AgentPackage>;
   updateAgent?(id: string, f: AgentFields): Promise<SavedAgent>;
   removeAgent?(id: string): Promise<void>;
   // A control that adds the person's own subscription to their runners'

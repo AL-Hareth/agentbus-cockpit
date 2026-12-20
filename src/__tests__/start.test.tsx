@@ -1803,6 +1803,7 @@ describe('Agents', () => {
       'Name',
       'Description (optional)',
       'Mode',
+      'Setup',
       'Harness',
       'Access',
       'Model (optional)',
@@ -1843,7 +1844,7 @@ describe('Agents', () => {
     expect((form().querySelector('input[name="name"]') as HTMLInputElement).value).toBe('Codex');
     await submitForm(form());
     const post = svc.reqs.find((q) => q.path === '/api/v0/agents' && q.method === 'POST');
-    expect(post?.body).toEqual({ name: 'Codex', harness: 'codex', access: 'subscription', mode: 'direct' });
+    expect(post?.body).toEqual({ name: 'Codex', harness: 'codex', access: 'subscription', mode: 'direct', home: 'person' });
     r.unmount();
   });
 
@@ -1870,6 +1871,7 @@ describe('Agents', () => {
       access: 'openrouter',
       model: 'qwen/qwen3-coder:free',
       mode: 'direct',
+      home: 'person',
     });
     // The form closes, and the new agent is a row of the Agents column, with
     // no session yet.
@@ -2486,7 +2488,7 @@ describe('The sessions list and rename', () => {
 
 describe('New session: the machine, then a folder on it', () => {
   const machine = (name: string, id: string, online: boolean) => ({
-    id: `run_${name}`,
+    id,
     name,
     role: 'runner',
     machine: id,
@@ -2579,15 +2581,15 @@ describe('New session: the machine, then a folder on it', () => {
       folders: FOLDERS,
       runners: MACHINES,
       // box has come online since the list was read: a new report.
-      oneRunner: (id) => (id === 'run_box' ? json({ ...machine('box', 'con_b', true), generation: 2 }) : json({ error: 'no runner by that id' }, 404)),
+      oneRunner: (id) => (id === 'con_b' ? json({ ...machine('box', 'con_b', true), generation: 2 }) : json({ error: 'no runner by that id' }, 404)),
     });
     const { r, dialog } = await openDialog(svc);
     expect((await optionsOf(dialog, 'machine')).find((o) => o[0] === 'con_b')).toEqual(['con_b', 'box', true]);
     const lists = () => svc.reqs.filter((q) => q.method === 'GET' && q.path === '/api/v0/runners').length;
     const before = lists();
-    await svc.send({ id: 'evt_rr', kind: 'runner.reported', time: '2026-11-12T08:01:00Z', session: '', runner: 'run_box' } as CockpitEvent);
+    await svc.send({ id: 'evt_rr', kind: 'runner.reported', time: '2026-11-12T08:01:00Z', session: '', runner: 'con_b' } as CockpitEvent);
     await settle();
-    expect(svc.reqs.filter((q) => q.method === 'GET' && q.path === '/api/v0/runners/run_box')).toHaveLength(1);
+    expect(svc.reqs.filter((q) => q.method === 'GET' && q.path === '/api/v0/runners/con_b')).toHaveLength(1);
     // Only that runner is read; the list is not.
     expect(lists()).toBe(before);
     expect((await optionsOf(dialog, 'machine')).find((o) => o[0] === 'con_b')).toEqual(['con_b', 'box', false]);

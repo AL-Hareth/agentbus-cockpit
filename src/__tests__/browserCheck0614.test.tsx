@@ -171,8 +171,8 @@ const HARNESSES = [
   },
 ] as unknown as Harness[];
 
-async function setValue(el: HTMLInputElement, value: string) {
-  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+async function setValue(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value')!.set!;
   await act(async () => {
     setter.call(el, value);
     el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -193,7 +193,7 @@ describe('3. an agent has a Description', () => {
     await flush();
     const fields = [...r.container.querySelectorAll('form.agent-form label > span:first-child')].map((x) => x.textContent);
     expect(fields.indexOf('Description (optional)')).toBe(fields.indexOf('Name') + 1);
-    await setValue(r.container.querySelector('input[name="description"]')!, '  Reviews backend changes  ');
+    await setValue(r.container.querySelector<HTMLTextAreaElement>('textarea[name="description"]')!, '  Reviews backend changes  ');
     await save(r.container);
     expect(createAgent).toHaveBeenCalledTimes(1);
     expect(createAgent.mock.calls[0][0]).toMatchObject({ description: 'Reviews backend changes' });
@@ -212,7 +212,7 @@ describe('3. an agent has a Description', () => {
     const updateAgent = vi.fn(async (_id: string, f) => ({ id: 'ag_builder', ...f }) as SavedAgent);
     const r = await render(<AgentsDialog loadHarnesses={async () => HARNESSES} createAgent={vi.fn()} updateAgent={updateAgent} onClose={() => {}} edit={edit} />);
     await flush();
-    const input = r.container.querySelector<HTMLInputElement>('input[name="description"]')!;
+    const input = r.container.querySelector<HTMLTextAreaElement>('textarea[name="description"]')!;
     expect(input.value).toBe('Builds the cockpit');
     await setValue(input, 'Builds and tests the cockpit');
     await save(r.container);
@@ -220,7 +220,7 @@ describe('3. an agent has a Description', () => {
 
     const again = await render(<AgentsDialog loadHarnesses={async () => HARNESSES} createAgent={vi.fn()} updateAgent={updateAgent} onClose={() => {}} edit={edit} />);
     await flush();
-    await setValue(again.container.querySelector<HTMLInputElement>('input[name="description"]')!, '');
+    await setValue(again.container.querySelector<HTMLTextAreaElement>('textarea[name="description"]')!, '');
     await save(again.container);
     expect(updateAgent.mock.calls[1][1]).toMatchObject({ description: '' });
   });

@@ -94,7 +94,7 @@ describe('New agent', () => {
     await flush();
     // Every field a direct row of the form: no group, no heading.
     const set = document.querySelector('.new-dialog .ad-set')!;
-    expect([...set.querySelectorAll(':scope > :is(label, .nd-field) > span:first-child')].map((s) => s.textContent)).toEqual(['Name', 'Description (optional)', 'Mode', 'Harness', 'Access', 'Model (optional)']);
+    expect([...set.querySelectorAll(':scope > :is(label, .nd-field) > span:first-child')].map((s) => s.textContent)).toEqual(['Name', 'Description (optional)', 'Mode', 'Setup', 'Harness', 'Access', 'Model (optional)']);
     expect(document.querySelector('.new-dialog .ad-run, .new-dialog .pg-ctl-h, .new-dialog h3')).toBeNull();
     // The sign-in block: the tool's name, its state, where; a row among the fields.
     const block = set.querySelector(':scope > .connect-step.own-signin')!;

@@ -10,6 +10,7 @@ import { AgentsDialog } from '../components/AgentsDialog';
 import { ConvoColumn } from '../components/ConvoColumn';
 import { LiveDataSource } from '../data/LiveDataSource';
 import { modeRefused } from '../data/agentMode';
+import { AgentCreate } from '../data/packages';
 import { createEmptyUsage } from '../data/turns';
 import { AgentFields, Harness, SavedAgent, SessionDetail } from '../types';
 import { click, flush, render, unmountAll } from './helpers';
@@ -24,7 +25,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const dialog = (p: { edit?: SavedAgent; createAgent?: (f: AgentFields) => Promise<SavedAgent>; updateAgent?: (id: string, f: AgentFields) => Promise<SavedAgent> }) =>
+const dialog = (p: { edit?: SavedAgent; createAgent?: (f: AgentCreate) => Promise<SavedAgent>; updateAgent?: (id: string, f: AgentFields) => Promise<SavedAgent> }) =>
   render(
     <AgentsDialog
       loadHarnesses={async () => HARNESSES}
@@ -44,7 +45,7 @@ describe('the agent dialog’s Mode', () => {
   it('sits after Description and before Harness, with no (optional) mark; Direct for a new agent', async () => {
     const r = await dialog({});
     await flush();
-    expect(labels()).toEqual(['Name', 'Description (optional)', 'Mode', 'Harness', 'Access', 'Model (optional)']);
+    expect(labels()).toEqual(['Name', 'Description (optional)', 'Mode', 'Setup', 'Harness', 'Access', 'Model (optional)']);
     expect(picked()).toBe('direct');
     expect(note()).toBe('Works in your folder, like your terminal.');
     r.unmount();
@@ -88,7 +89,7 @@ const submit = async () =>
 describe('the mode is saved', () => {
   it('a new agent always sends mode on POST: Direct untouched, or the one picked', async () => {
     for (const pick of [null, 'copy', 'sandbox', 'direct']) {
-      const createAgent = vi.fn(async (f: AgentFields) => ({ ...f, id: 'ag_new' }) as SavedAgent);
+      const createAgent = vi.fn(async (f: AgentCreate) => ({ ...f, id: 'ag_new' }) as SavedAgent);
       const r = await dialog({ createAgent });
       await flush();
       if (pick) await click(document.querySelector(`.agent-form [data-mode="${pick}"]`));

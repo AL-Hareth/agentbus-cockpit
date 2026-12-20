@@ -977,10 +977,15 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
     const read: Promise<SessionList> = dataSource.getSessionList
       ? dataSource.getSessionList()
       : dataSource.getSessions().then((sessions) => ({ sessions }));
-    read.then((list) => {
-      if (!active || gen !== snapshotGen.current) return;
-      takeList(list, false);
-    });
+    // A failed read keeps the list shown; the next event or reconnect reads
+    // again.
+    read.then(
+      (list) => {
+        if (!active || gen !== snapshotGen.current) return;
+        takeList(list, false);
+      },
+      (err) => console.warn('Reading the sessions again failed:', err)
+    );
     return () => {
       active = false;
     };
@@ -1152,6 +1157,9 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
     [dataSource],
   );
   const loadSaved = useCallback(() => dataSource.listAgents!(), [dataSource]);
+  // The agent packages a new agent can start from (PackagePicker).
+  const loadPackages = useCallback(() => dataSource.listAgentPackages!(), [dataSource]);
+  const readPackage = useCallback((name: string) => dataSource.getAgentPackage!(name), [dataSource]);
   const canKeepAgents = !!(dataSource.listAgents && dataSource.getHarnesses && dataSource.createAgent);
   
   const loadRunners = useMemo(
@@ -1968,6 +1976,8 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
       updateAgent={(id, f) => dataSource.updateAgent!(id, f)}
       subscriptions={keysApi}
       loadModels={dataSource.getModels ? loadModels : undefined}
+      loadPackages={dataSource.listAgentPackages ? loadPackages : undefined}
+      readPackage={dataSource.getAgentPackage ? readPackage : undefined}
       edit={agentsDialog.edit}
       stale={agentsDialog.stale}
       machines={runners.runners ?? undefined}

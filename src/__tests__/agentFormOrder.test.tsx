@@ -11,7 +11,7 @@ const HARNESSES: Harness[] = [
 ];
 const AGENT: SavedAgent = { id: 'ag_rev', name: 'Reviewer', description: 'Reads diffs', harness: 'claude', access: 'subscription', model: 'opus' } as SavedAgent;
 
-const ORDER = ['Name', 'Description (optional)', 'Mode', 'Harness', 'Access', 'Model (optional)'];
+const ORDER = ['Name', 'Description (optional)', 'Mode', 'Setup', 'Harness', 'Access', 'Model (optional)'];
 
 async function fieldsOf(edit?: SavedAgent): Promise<string[]> {
   const r = await render(<AgentsDialog loadHarnesses={async () => HARNESSES} createAgent={vi.fn()} updateAgent={vi.fn()} onClose={() => undefined} edit={edit} />);
@@ -53,7 +53,7 @@ describe('the agent form', () => {
   it('the Description says what it is for in its placeholder, with no line under it', async () => {
     const r = await render(<AgentsDialog loadHarnesses={async () => HARNESSES} createAgent={vi.fn()} updateAgent={vi.fn()} onClose={() => undefined} />);
     await flush();
-    const desc = document.querySelector('input[name="description"]') as HTMLInputElement;
+    const desc = document.querySelector('textarea[name="description"]') as HTMLTextAreaElement;
     expect(desc.placeholder).toBe('What it is for, in a few words');
     expect(desc.closest('label')!.querySelector('.nd-note')).toBeNull();
     r.unmount();

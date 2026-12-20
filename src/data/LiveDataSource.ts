@@ -1,6 +1,7 @@
 import { readOutcome, WorkspaceOutcome } from './outcome';
 import { messageOf, MessageState, sentOf, STEER_API, takesSteer } from './steer';
 import { sessionAgentBody, takesSessionAgent } from './sessionAgent';
+import { AgentCreate, AgentPackage, packageOf, packagesOf, PackageSummary } from './packages';
 import { opensOwnWorkspace, sessionStartBody } from './sessionStart';
 import {
   QueuedTurn,
@@ -189,6 +190,9 @@ export class LiveDataSource implements DataSource {
   private idleMs: number;
   private folderCheckPollMs: number;
   private folderCheckTimeoutMs: number;
+  // The session-list read in flight, and the one read queued after it.
+  private listRunning: Promise<Snapshot> | null = null;
+  private listNext: Promise<Snapshot> | null = null;
 
   constructor(config: LiveDataSourceConfig = {}) {
     this.baseUrl = config.baseUrl || 'http://127.0.0.1:8787';
@@ -262,14 +266,42 @@ export class LiveDataSource implements DataSource {
     throw new Error('Store changed while reading the sessions; try again');
   }
 
+  // readList is every session-list read: a list begun at or after the call.
+  // One read is in flight at a time. A call while one runs waits for the
+  // read queued after it, and every later call joins that same queued read.
+  // So triggers never pile up faster than reads finish: a busy stream costs
+  // at most one read running and one waiting. The queued read starts once
+  // the running one ends, whether it worked or failed.
+  private readList(): Promise<Snapshot> {
+    if (!this.listRunning) {
+      const run = this.snapshot();
+      this.listRunning = run;
+      const clear = () => {
+        if (this.listRunning === run) this.listRunning = null;
+      };
+      run.then(clear, clear);
+      return run;
+    }
+    if (!this.listNext) {
+      const next = this.listRunning
+        .catch(() => undefined)
+        .then(() => {
+          this.listNext = null;
+          return this.readList();
+        });
+      this.listNext = next;
+    }
+    return this.listNext;
+  }
+
   // The list with the store and seq it was computed at, so the screen can
   // order it against the stream.
   async getSessionList(): Promise<SessionList> {
-    return this.snapshot();
+    return this.readList();
   }
 
   async getSessions(): Promise<SessionSummary[]> {
-    return (await this.snapshot()).sessions;
+    return (await this.readList()).sessions;
   }
 
   // GET /api/v0/turns?session=<id>: one session's turns, newest first, a page
@@ -503,8 +535,26 @@ export class LiveDataSource implements DataSource {
   }
 
   // POST /api/v0/agents: 201 with the new agent; 400 with why a field is refused.
-  async createAgent(f: AgentFields): Promise<SavedAgent> {
+  // With `from`, the agent starts from a package and the body's own fields
+  // lie over the package's (DESIGN_packages 5.2).
+  async createAgent(f: AgentCreate): Promise<SavedAgent> {
     return this.send('POST', '/api/v0/agents', f);
+  }
+
+  // GET /api/v0/packages?kind=agent: the agent packages. A service without
+  // packages answers 404: no packages, and the New agent form shows no picker.
+  async listAgentPackages(): Promise<PackageSummary[]> {
+    const res = await fetch(`${this.baseUrl}/api/v0/packages?kind=agent`, { headers: this.headers() });
+    if (res.status === 404) return [];
+    if (!res.ok) throw new Error(await apiError(res));
+    return packagesOf(await res.json());
+  }
+
+  // GET /api/v0/packages/agent/{name}: one agent package, whole.
+  async getAgentPackage(name: string): Promise<AgentPackage> {
+    const res = await fetch(`${this.baseUrl}/api/v0/packages/agent/${encodeURIComponent(name)}`, { headers: this.headers() });
+    if (!res.ok) throw new Error(await apiError(res));
+    return packageOf(await res.json());
   }
 
   // PUT /api/v0/agents/<id>: the agent's fields replaced, its id kept.
@@ -1328,7 +1378,7 @@ export class LiveDataSource implements DataSource {
         try {
           if (!cursor) {
             // One snapshot gives both the list the screen shows and the cursor.
-            const snap = await this.snapshot();
+            const snap = await this.readList();
             if (signal.aborted) return;
             cursor = { store: snap.store, after: snap.seq };
             onSnapshot?.(snap.sessions, { store: snap.store, seq: snap.seq });

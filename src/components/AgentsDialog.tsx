@@ -4,15 +4,19 @@ import { Dialog, DialogActions } from "./Dialog";
 import { Loading, Notice } from "./Notice";
 import { accessLabel, harnessName, MODE_NOTE, PRODUCT } from "../words";
 import { agentMode, DEFAULT_AGENT_MODE } from "../data/agentMode";
-import { AccessOption, AgentFields, Harness, ModelList, RunnerInfo, SavedAgent, WorkspaceMode } from "../types";
+import { agentHome, DEFAULT_AGENT_HOME, HOME_WORD } from "../data/agentHome";
+import { AccessOption, AgentFields, AgentHome, Harness, ModelList, RunnerInfo, SavedAgent, WorkspaceMode } from "../types";
 import { CardHead } from "./ConnectStep";
 import { APIKey, KeysApi, OpenRouterKey, vendorKeys } from "./OpenRouterKey";
 import { ineligibleWords, ownSignIn, usesOwnLogin } from "./SignInDot";
 import { OPENROUTER_EMPTY, orderModels } from "../data/openRouterModels";
+import { AgentCreate, AgentPackage, fromPackageBody, given, modeOf, PackageSummary, startsOf } from "../data/packages";
+import { MadeFrom, PackagePicker } from "./PackagePicker";
 
 // The "+ Agent" form, and the same form to edit a saved agent: Name (filled
 // from harness and model until the person types one) and Description first,
-// then Mode (data/agentMode.ts; Direct for a new agent),
+// then Mode (data/agentMode.ts; Direct for a new agent), then Setup
+// (data/agentHome.ts; set on create, read-only on edit),
 // then Harness, then Access (only what that harness offers), then Model (what
 // that harness and access offer; any id for OpenRouter). Only what works is offered: a
 // harness or an access the service marks not available is left out. The agents themselves
@@ -20,7 +24,7 @@ import { OPENROUTER_EMPTY, orderModels } from "../data/openRouterModels";
 
 interface AgentsDialogProps {
   loadHarnesses: () => Promise<Harness[]>;
-  createAgent: (f: AgentFields) => Promise<SavedAgent>;
+  createAgent: (f: AgentCreate) => Promise<SavedAgent>;
   updateAgent: (id: string, f: AgentFields) => Promise<SavedAgent>;
   onClose: () => void;
   // The agent to edit; absent, the form makes a new one.
@@ -40,6 +44,10 @@ interface AgentsDialogProps {
   // AgentBus catalogue (control fetches OpenRouter server-side). Absent: only
   // the harness's own model ids; typing an id still works.
   loadModels?: (harness: string, access: string, refresh?: boolean) => Promise<ModelList>;
+  // The agent packages a new agent can start from, and one read whole
+  // (PackagePicker). Absent: no Package field.
+  loadPackages?: () => Promise<PackageSummary[]>;
+  readPackage?: (name: string) => Promise<AgentPackage>;
 }
 
 // What a harness, an access and a model are called on screen.
@@ -71,6 +79,8 @@ interface FormState {
   description: string;
   // Where it runs: Direct, Copy or Sandbox. Direct for a new agent.
   mode: WorkspaceMode;
+  // Whose setup it uses: set when it is made, fixed after.
+  home: AgentHome;
 }
 
 // holdsModel is whether an agent can be made on a harness: some access
@@ -110,6 +120,7 @@ function freshForm(harnesses: Harness[]): FormState {
     named: false,
     description: "",
     mode: DEFAULT_AGENT_MODE,
+    home: DEFAULT_AGENT_HOME,
   };
   f.name = autoName(f, harnesses);
   return f;
@@ -126,6 +137,7 @@ function formOf(a: SavedAgent): FormState {
     description: a.description ?? "",
     // An agent saved before modes opens on Copy, as it always has.
     mode: agentMode(a) ?? "copy",
+    home: agentHome(a),
   };
 }
 
@@ -168,6 +180,8 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
   machines,
   stale,
   loadModels,
+  loadPackages,
+  readPackage,
 }) => {
   const [harnesses, setHarnesses] = useState<Harness[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -176,6 +190,8 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
   const editing = edit?.id ?? null;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The package the form was filled from; null starts blank, as before.
+  const [pkg, setPkg] = useState<AgentPackage | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -272,6 +288,41 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
       return f;
     });
 
+  // fillFrom puts a package's fields over a blank form: each field the
+  // package gives (its own value, or its input's default or first choice),
+  // where the harness and access work here. What it leaves open keeps the
+  // blank form's value. Setup is not a package field, so the pick keeps the
+  // person's choice. The person can change all of it before Create.
+  const fillFrom = (p: AgentPackage | null) => {
+    setPkg(p);
+    const f = freshForm(hs);
+    if (form) f.home = form.home;
+    if (p) {
+      const h = startsOf(p, "harness").map((n) => hs.find((x) => x.name === n && usable(x))).find(Boolean);
+      if (h && h.name !== f.harness) {
+        f.harness = h.name;
+        f.access = firstAccess(h)?.kind ?? "";
+        f.model = startModel(firstAccess(h));
+      }
+      const accs = accessesOf(hs.find((x) => x.name === f.harness));
+      const acc = startsOf(p, "access").map((k) => accs.find((x) => x.kind === k && !x.disabled)).find(Boolean);
+      if (acc) {
+        f.access = acc.kind;
+        f.model = startModel(acc);
+      }
+      const model = given(p, "model");
+      if (model !== undefined) f.model = model;
+      f.mode = modeOf(given(p, "mode")) ?? f.mode;
+      f.description = given(p, "description") ?? "";
+      const name = given(p, "name");
+      if (name) {
+        f.name = name;
+        f.named = true;
+      } else f.name = autoName(f, hs);
+    }
+    setForm(f);
+  };
+
   const fields = (f: FormState): AgentFields => {
     // Mode is always sent: POST /api/v0/agents requires it.
     const out: AgentFields = {
@@ -280,6 +331,8 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
       access: f.access,
       mode: f.mode,
     };
+    // Home is sent on create only: the service refuses a change on PUT.
+    if (!editing) out.home = f.home;
     if (f.model.trim()) out.model = f.model.trim();
     // On an edit an empty description is sent, so it clears a stored one;
     // a new agent sends one only when given.
@@ -304,7 +357,7 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
     let saved = false;
     try {
       if (editing) await updateAgent(editing, fields(form));
-      else await createAgent(fields(form));
+      else await createAgent(pkg ? fromPackageBody(pkg, fields(form)) : fields(form));
       saved = true;
     } catch (err) {
       setError((err as Error).message);
@@ -359,6 +412,10 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
             {/* While a save is in flight nothing in the form changes: the
                 answer closes the form with what was sent. */}
             <fieldset className="ad-set" disabled={busy}>
+              {edit && <MadeFrom agent={edit} />}
+              {!editing && loadPackages && readPackage && (
+                <PackagePicker load={loadPackages} read={readPackage} picked={pkg} onPick={fillFrom} disabled={busy} />
+              )}
               <label>
                 <FieldLabel name="Name" />
                 <input
@@ -375,12 +432,14 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
               </label>
               <label>
                 <FieldLabel name="Description" optional />
-                <input
+                {/* Several lines: a package's role is a first line, a blank
+                    line, then more. 16 KiB, the framework's limit. */}
+                <textarea
                   name="description"
-                  type="text"
+                  rows={4}
                   value={form.description}
                   onChange={(e) => update({ description: e.target.value })}
-                  maxLength={500}
+                  maxLength={16384}
                   placeholder="What it is for, in a few words"
                   autoComplete="off"
                 />
@@ -399,6 +458,21 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
                   onChange={(v) => update({ mode: v as WorkspaceMode })}
                 />
                 <span className="nd-note">{MODE_NOTE[form.mode]}</span>
+              </div>
+              <div className="nd-field">
+                <FieldLabel name="Setup" />
+                <Seg
+                  label="Setup"
+                  dataKey="home"
+                  value={form.home}
+                  options={(["person", "agent"] as const).map((h) => ({
+                    value: h,
+                    label: HOME_WORD[h],
+                    disabled: !!editing,
+                  }))}
+                  onChange={(v) => update({ home: v as AgentHome })}
+                />
+                {editing && <span className="nd-note">Set when the agent was made.</span>}
               </div>
               <div className="nd-field">
                 <FieldLabel name="Harness" />

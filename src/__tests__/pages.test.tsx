@@ -539,6 +539,7 @@ describe('signing a machine in, and removing one', () => {
     const main = r.container.querySelector('.pg-side')!;
     expect(main.querySelector('.colhead')!.textContent).toBe('vmwaiting for approval');
     expect(main.textContent).toContain('linux arm64');
+    expect(main.querySelector('.pg-note')!.textContent).toBe('This machine ran agentbus join. It takes no work until you approve it. Type the code it shows.');
     const approve = [...main.querySelectorAll('button')].find((b) => b.textContent === 'Approve')!;
     expect(approve.disabled).toBe(true);
     await type(main.querySelector('input[aria-label="Code shown on the machine"]'), ' bcdf-ghjk ');
