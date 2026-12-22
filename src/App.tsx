@@ -21,7 +21,7 @@ import { BackButton } from './components/BackButton';
 import { type SettingsApi } from './data/settings';
 import { useTabShown } from './data/useTabShown';
 import { useHiddenTurnWatch } from './data/useHiddenTurnWatch';
-import { KeysApi } from './components/OpenRouterKey';
+import { SecretsApi, SecretsPage } from './components/SecretsPage';
 import { SignInDot, signInOf } from './components/SignInDot';
 import { cleanPath, NewSessionDialog } from './components/NewSessionDialog';
 import { ApplyPanel, MERGE_REQUEST, refusedTooBig, reviewRequest } from './components/Changes';
@@ -61,6 +61,7 @@ import {
   TurnOrigin,
   ShellRun,
   Started,
+  SecretStatus,
   SubscriptionList,
   Turn,
   TurnDetail,
@@ -74,6 +75,7 @@ import {
 function ownPageShown(page: string, d: DataSource): boolean {
   if (page === 'apps') return !!(d.listApps && d.getApp && d.addApp && d.removeApp);
   if (page === 'machines') return !!(d.readRunners || d.listRunners);
+  if (page === 'secrets') return !!(d.listSecrets && d.putSecret && d.removeSecret);
   if (page === 'settings') return !!(d.getSettings && d.getPolicy && d.patchPolicy && d.getInstructions && d.putInstructions);
   if (page === 'map') return true;
   return false;
@@ -409,11 +411,15 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
   // closes, after a remove (agentsKey), and on coming back to the cockpit.
   const [savedAgents, setSavedAgents] = useState<SavedAgent[] | undefined>(undefined);
   const [agentsKey, setAgentsKey] = useState(0);
-  // The subscriptions control keeps, for each agent's sign-in dot: read
-  // with the agents, both again on coming back to the cockpit (Settings is
-  // where one is connected or a key set). Undefined before the first read, null when the
-  // service keeps none. No polling of its own.
+  // The subscriptions control keeps, for how much of each agent's plan is
+  // left: read with the agents. Undefined before the first read, null when
+  // the service keeps none.
   const [subs, setSubs] = useState<SubscriptionList | null | undefined>(undefined);
+  // The secrets control keeps, for the sign-in dot of an agent on a key:
+  // read with the agents, and again on coming back to the cockpit (Secrets
+  // is where a key is set). Undefined before the first read, null when the
+  // service keeps none.
+  const [secrets, setSecrets] = useState<SecretStatus[] | null | undefined>(undefined);
   // Reads the subscriptions again now, while the cockpit shows them.
   const readSubsRef = useRef<(() => void) | undefined>(undefined);
   // Settings opens on Subscriptions when an agent's sign-in dot sent it.
@@ -1184,7 +1190,7 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
   };
   const firstStep =
     canStart && allSessions
-      ? nextStep(savedAgents, dataSource.listSubscriptions ? subs : null, allSessions.length, runners.runners)
+      ? nextStep(savedAgents, dataSource.listSecrets ? secrets : null, allSessions.length, runners.runners)
       : null;
   // The folders the runners own, by reference: a turn built from a snapshot
   // on another machine names its folder by reference, and this gives its
@@ -1215,8 +1221,20 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
       active = false;
     };
   }, [dataSource, agentsDialog, agentsKey, page, settingsChanges.agents]);
-  // Read with the agents, so the subscriptions (each agent's key-set, from
-  // api_keys and env_keys) are read at the same moment; then when a subscription
+  // Read with the agents, so the secrets (each agent's key-set) are read at
+  // the same moment.
+  useEffect(() => {
+    if (!dataSource.listSecrets || agentsDialog !== null || (page !== 'cockpit' && page !== 'map')) return;
+    let active = true;
+    dataSource.listSecrets().then(
+      (list) => active && setSecrets(list),
+      () => undefined
+    );
+    return () => {
+      active = false;
+    };
+  }, [dataSource, agentsDialog, agentsKey, page, settingsChanges.agents]);
+  // The subscriptions, read with the agents; then when a subscription
   // agent's turn ends (the stream calls readSubsRef), for how much of its
   // plan is left, and once a minute in case no turn tells.
   useEffect(() => {
@@ -1272,31 +1290,30 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
   // The Settings link opens Settings on its first tab. Absent when the
   // source has no Settings page.
   const openSettings = () => goPage('settings');
+  // The Secrets page, when the source has the secrets routes.
+  const secretsApi = useMemo<SecretsApi | undefined>(() => {
+    const d = dataSource;
+    if (!d.listSecrets || !d.putSecret || !d.removeSecret) return undefined;
+    return {
+      list: () => d.listSecrets!(),
+      put: (n, v, version) => d.putSecret!(n, v, version),
+      remove: (n, version) => d.removeSecret!(n, version),
+    };
+  }, [dataSource]);
+  const openSecrets = secretsApi ? () => goPage('secrets') : undefined;
   // An agent on a plan opens Machines, where each machine's login is; one on
-  // a key opens Settings, on Keys.
+  // a key opens Secrets.
   const openSignIn =
-    machinesShown || settingsApi
+    machinesShown || secretsApi
       ? (a: SavedAgent) => {
           if (a.access === 'subscription') {
             if (machinesShown) goPage('machines');
-          } else if (settingsApi) goPage('settings', '#keys');
+          } else if (secretsApi) goPage('secrets');
         }
       : undefined;
-  // The Keys tab: the keys control holds and old token files.
-  const keysApi = useMemo<KeysApi | undefined>(() => {
-    const d = dataSource;
-    if (!d.listSubscriptions) return undefined;
-    return {
-      list: () => d.listSubscriptions!(),
-      setKey: d.setOpenRouterKey ? (k) => d.setOpenRouterKey!(k) : undefined,
-      removeKey: d.removeOpenRouterKey ? () => d.removeOpenRouterKey!() : undefined,
-      setAPIKey: d.setAPIKey ? (n, k) => d.setAPIKey!(n, k) : undefined,
-      removeAPIKey: d.removeAPIKey ? (n) => d.removeAPIKey!(n) : undefined,
-    };
-  }, [dataSource]);
 
   // The sign-in dot beside the agent picker near Send.
-  const agentDot = (a: SavedAgent) => <SignInDot signIn={signInOf(a, subs, runners.runners)} onOpen={openSignIn && (() => openSignIn(a))} />;
+  const agentDot = (a: SavedAgent) => <SignInDot signIn={signInOf(a, secrets, runners.runners)} onOpen={openSignIn && (() => openSignIn(a))} />;
   const runnerActions = useMemo(() => {
     const d = dataSource;
     if (!d.approveMachine || !d.refuseMachine || !d.removeRunner) return undefined;
@@ -1912,6 +1929,7 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
         api={appsApi!}
         onBack={() => goPage('cockpit')}
         onMachines={openMachines}
+        onSecrets={openSecrets}
         onSettings={settingsApi ? openSettings : undefined}
         version={version ? versionLabel(version) : undefined}
         sourceLabel={sourceLabel}
@@ -1928,13 +1946,13 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
         onBack={() => goPage('cockpit')}
         onApps={openApps}
         onMachines={openMachines}
+        onSecrets={openSecrets}
         onSettings={settingsApi ? openSettings : undefined}
         version={version ? versionLabel(version) : undefined}
         sourceLabel={sourceLabel}
         streamUp={dataSource.subscribe ? streamUp ?? false : undefined}
         onDisconnect={onDisconnect}
         disconnectLabel={disconnectLabel}
-        keys={keysApi}
         changes={settingsChanges}
         settingsVersion={settingsVersion}
       />
@@ -1961,8 +1979,10 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
       version={version ? versionLabel(version) : undefined}
       onApps={openApps}
       onMachines={openMachines}
+      onSecrets={openSecrets}
       onSettings={settingsApi ? openSettings : undefined}
       subscriptions={subs}
+      secrets={secrets}
       machines={runners.runners}
       onOpenSignIn={openSignIn}
     />
@@ -1974,7 +1994,8 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
       loadHarnesses={loadHarnesses}
       createAgent={(f) => dataSource.createAgent!(f)}
       updateAgent={(id, f) => dataSource.updateAgent!(id, f)}
-      subscriptions={keysApi}
+      secrets={secrets}
+      onOpenSecrets={openSecrets}
       loadModels={dataSource.getModels ? loadModels : undefined}
       loadPackages={dataSource.listAgentPackages ? loadPackages : undefined}
       readPackage={dataSource.getAgentPackage ? readPackage : undefined}
@@ -2008,11 +2029,28 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
       </div>
     );
   }
+  if (pageShown && page === 'secrets') {
+    return (
+      <SecretsPage
+        api={secretsApi}
+        onBack={() => goPage('cockpit')}
+        onApps={openApps}
+        onMachines={openMachines}
+        onSettings={settingsApi ? openSettings : undefined}
+        version={version ? versionLabel(version) : undefined}
+        sourceLabel={sourceLabel}
+        streamUp={dataSource.subscribe ? streamUp ?? false : undefined}
+        onDisconnect={onDisconnect}
+        disconnectLabel={disconnectLabel}
+      />
+    );
+  }
   if (pageShown && page === 'machines') {
     return (
       <MachinesPage
         onBack={() => goPage('cockpit')}
         onApps={openApps}
+        onSecrets={openSecrets}
         onSettings={settingsApi ? openSettings : undefined}
         version={version ? versionLabel(version) : undefined}
         sourceLabel={sourceLabel}

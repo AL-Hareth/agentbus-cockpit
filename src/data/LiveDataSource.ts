@@ -6,6 +6,7 @@ import { opensOwnWorkspace, sessionStartBody } from './sessionStart';
 import {
   QueuedTurn,
   ConnectView,
+  SecretStatus,
   SubscriptionList,
   SubscriptionState,
   CallContext,
@@ -612,63 +613,45 @@ export class LiveDataSource implements DataSource {
     const data = await res.json();
     const subs: SubscriptionState[] = Array.isArray(data.subscriptions) ? data.subscriptions : [];
     const out: SubscriptionList = { subscriptions: subs.map((s) => (s.connect ? { ...s, connect: connectView(s.connect) } : s)) };
-    const ak = data.api_keys;
-    if (ak && typeof ak === 'object') {
-      out.api_keys = {};
-      for (const [name, v] of Object.entries(ak as Record<string, { set?: unknown; set_at?: unknown }>)) {
-        if (v && typeof v === 'object' && typeof v.set === 'boolean') {
-          out.api_keys[name] = { set: v.set, ...(typeof v.set_at === 'string' ? { set_at: v.set_at } : {}) };
-        }
-      }
-    }
-    const ek = data.env_keys;
-    if (ek && typeof ek === 'object') {
-      out.env_keys = {};
-      for (const [name, v] of Object.entries(ek as Record<string, unknown>)) {
-        if (typeof v === 'boolean') out.env_keys[name] = v;
-      }
-    }
     return out;
   }
 
-  // PUT /api/v0/subscriptions/openrouter/key: 204. The key goes in the body
-  // only, never in a URL, and nothing of it comes back.
-  async setOpenRouterKey(key: string): Promise<void> {
-    const res = await fetch(`${this.baseUrl}/api/v0/subscriptions/openrouter/key`, {
+  // GET /api/v0/secrets: what is set, never a value. null when the service
+  // keeps no secrets (404).
+  async listSecrets(): Promise<SecretStatus[] | null> {
+    const res = await fetch(`${this.baseUrl}/api/v0/secrets`, { headers: this.headers() });
+    if (res.status === 404) return null;
+    if (!res.ok) throw Object.assign(new Error(await apiError(res)), { status: res.status });
+    const data = await res.json();
+    const list: unknown[] = Array.isArray(data?.secrets) ? data.secrets : [];
+    return list.filter((x): x is SecretStatus => !!x && typeof (x as SecretStatus).name === 'string' && typeof (x as SecretStatus).set === 'boolean');
+  }
+
+  // PUT /api/v0/secrets/<kind>/<name>: the value in the body only, never in
+  // a URL. A new secret sends If-None-Match: *; a replace sends its version,
+  // quoted, in If-Match. 200 with the status and its new version.
+  async putSecret(name: string, value: string, version?: string): Promise<SecretStatus> {
+    const headers: Record<string, string> = { ...this.headers(), 'Content-Type': 'application/json' };
+    if (version === undefined) headers['If-None-Match'] = '*';
+    else headers['If-Match'] = quoted(version);
+    const res = await fetch(`${this.baseUrl}/api/v0/secrets/${secretPath(name)}`, {
       method: 'PUT',
-      headers: { ...this.headers(), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ key }),
+      headers,
+      body: JSON.stringify({ value }),
     });
-    if (!res.ok) throw new Error(await apiError(res));
+    if (!res.ok) throw Object.assign(new Error(await apiError(res)), { status: res.status });
+    const st = (await res.json().catch(() => ({}))) as Partial<SecretStatus>;
+    const tag = res.headers.get('ETag');
+    return { ...st, name, set: true, ...(st.version ? {} : tag ? { version: tag.replace(/^W\//, '').replace(/^"|"$/g, '') } : {}) };
   }
 
-  // DELETE /api/v0/subscriptions/openrouter/key: 204.
-  async removeOpenRouterKey(): Promise<void> {
-    const res = await fetch(`${this.baseUrl}/api/v0/subscriptions/openrouter/key`, {
+  // DELETE /api/v0/secrets/<kind>/<name> with its version in If-Match: 204.
+  async removeSecret(name: string, version: string): Promise<void> {
+    const res = await fetch(`${this.baseUrl}/api/v0/secrets/${secretPath(name)}`, {
       method: 'DELETE',
-      headers: this.headers(),
+      headers: { ...this.headers(), 'If-Match': quoted(version) },
     });
-    if (!res.ok) throw new Error(await apiError(res));
-  }
-
-  // PUT /api/v0/subscriptions/<name>/key for a vendor's API key: 204. The
-  // key goes in the body only.
-  async setAPIKey(name: string, key: string): Promise<void> {
-    const res = await fetch(`${this.baseUrl}/api/v0/subscriptions/${encodeURIComponent(name)}/key`, {
-      method: 'PUT',
-      headers: { ...this.headers(), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ key }),
-    });
-    if (!res.ok) throw new Error(await apiError(res));
-  }
-
-  // DELETE /api/v0/subscriptions/<name>/key: 204.
-  async removeAPIKey(name: string): Promise<void> {
-    const res = await fetch(`${this.baseUrl}/api/v0/subscriptions/${encodeURIComponent(name)}/key`, {
-      method: 'DELETE',
-      headers: this.headers(),
-    });
-    if (!res.ok) throw new Error(await apiError(res));
+    if (!res.ok) throw Object.assign(new Error(await apiError(res)), { status: res.status });
   }
 
   // POST /api/v0/subscriptions/<harness>/connect: 202 with the login started
@@ -1456,6 +1439,16 @@ function newKey(): string {
   const c = globalThis.crypto as Crypto | undefined;
   if (c?.randomUUID) return c.randomUUID();
   return `k-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
+// A secret's name, kind/name, as a path: each part escaped, the slash kept.
+function secretPath(name: string): string {
+  return name.split('/').map(encodeURIComponent).join('/');
+}
+
+// A version as If-Match takes it: in double quotes, once.
+function quoted(v: string): string {
+  return v.startsWith('"') || v.startsWith('W/') ? v : `"${v}"`;
 }
 
 async function apiError(res: Response): Promise<string> {

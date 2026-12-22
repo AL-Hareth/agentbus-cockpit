@@ -306,9 +306,9 @@ export interface AccessOption {
   // subscription. A name the vendor refuses fails the turn in its words.
   any_model?: boolean;
   key_env?: string;
-  // For api: the key it uses, as Settings names it (anthropic, openai, gemini).
-  // Whether a key is set is on GET /api/v0/subscriptions (api_keys, env_keys),
-  // not here.
+  // For api: the key it uses, by its vendor (anthropic, openai, gemini). It
+  // is the secret model/<key_name>; whether it is set is on GET
+  // /api/v0/secrets, not here.
   key_name?: string;
 }
 
@@ -884,14 +884,36 @@ export interface PlanReading {
 }
 export interface SubscriptionList {
   subscriptions: SubscriptionState[];
-  // Whether each vendor's key (anthropic, openai, gemini, openrouter) is set
-  // on control, by name. The one place a stored key's "is it set" is answered.
-  // Never a key. Absent: a control too old to keep them.
-  api_keys?: Record<string, { set: boolean; set_at?: string }>;
-  // Whether each environment variable a saved openrouter agent names in
-  // key_env is set where control runs, by name. Never a value. Absent: a
-  // control too old to report it.
-  env_keys?: Record<string, boolean>;
+}
+
+// Who set a secret, as the API's By type says it. kind is person (through
+// an API key) or agent (a turn's own token); agentbus is in the type for a
+// note's sender only. The key fields are absent before 0.6.15.
+export interface SecretSetter {
+  kind: string;
+  key_id?: string;
+  key_name?: string;
+  agent?: string;
+  session?: string;
+  turn?: string;
+}
+
+// One secret control keeps, as GET /api/v0/secrets lists it: never its value.
+// The list holds only what is set; a name it leaves out is not set.
+export interface SecretStatus {
+  // kind/name, such as model/anthropic or integration/github.
+  name: string;
+  set: boolean;
+  // Set, but control cannot read it (a key it can no longer open): set it
+  // again.
+  unusable?: boolean;
+  set_at?: string;
+  // Who set it (the API's By): kind person, through a key (key_id,
+  // key_name), or agent, a Direct agent's turn (agent, session, turn).
+  set_by?: SecretSetter;
+  source?: string;
+  // Sent back in If-Match to replace or remove it.
+  version?: string;
 }
 
 // One command (or several, from one reply) a person must allow or refuse, as
@@ -1067,13 +1089,13 @@ export interface DataSource {
   connectInput?(harness: string, line: string): Promise<void>;
   // DELETE /api/v0/subscriptions/<harness>/connect: stop a running login.
   cancelConnect?(harness: string): Promise<void>;
-  // PUT and DELETE /api/v0/subscriptions/openrouter/key: set the OpenRouter
-  // key on control, sent once and never read back, or remove it.
-  setOpenRouterKey?(key: string): Promise<void>;
-  // PUT and DELETE /api/v0/subscriptions/<name>/key for a vendor's API key.
-  setAPIKey?(name: string, key: string): Promise<void>;
-  removeAPIKey?(name: string): Promise<void>;
-  removeOpenRouterKey?(): Promise<void>;
+  // The secrets control keeps (/api/v0/secrets): null when the service keeps
+  // none (404). A value is sent once and never read back. putSecret sends
+  // If-None-Match: * without a version, If-Match with one; removeSecret
+  // sends If-Match. A refusal throws the API's words, with its status.
+  listSecrets?(): Promise<SecretStatus[] | null>;
+  putSecret?(name: string, value: string, version?: string): Promise<SecretStatus>;
+  removeSecret?(name: string, version: string): Promise<void>;
   // The settings routes (/api/v0/settings), for the Settings page.
   getSettings?(): Promise<Versioned<SettingsInfo>>;
   getPolicy?(): Promise<Versioned<Policy>>;

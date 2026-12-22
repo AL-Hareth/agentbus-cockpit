@@ -19,6 +19,7 @@ import {
   FileDiff,
   Folder,
   LayoutGrid,
+  KeyRound,
   Lock,
   Menu,
   MessageSquare,
@@ -109,6 +110,7 @@ export const MapIcon: React.FC = () => <Network size={14} strokeWidth={1.8} aria
 export const CockpitNavIcon = Monitor;
 export const AppsNavIcon = LayoutGrid;
 export const MachinesNavIcon = Server;
+export const SecretsNavIcon = KeyRound;
 export const SettingsNavIcon = Settings;
 export const FeedbackNavIcon = MessageSquare;
 

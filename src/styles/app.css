@@ -434,7 +434,7 @@ tr.ev-open > td { background: var(--bg); border-bottom: 1px solid var(--line); p
 .agent-form label > .nd-seg, .agent-form .nd-field > .nd-seg { margin-top: 1px; }
 .agent-form label > .nd-note, .agent-form .nd-field > .nd-note { margin-top: 0.125rem; }
 .nd-seg button:disabled { color: var(--ink3); opacity: 0.55; cursor: not-allowed; }
-/* A sign-in or a key (ConnectStep, OpenRouterKey): one card, the same in
+/* A sign-in or a secret (ConnectStep, SecretsPage): one card, the same in
    Settings and in the agent form. The head is one row: the name and its
    state on the left (the state under the name when the row is narrow), the
    actions on the right; it never wraps the buttons away from the name. */
@@ -839,7 +839,7 @@ tr.ev-open > td { background: var(--bg); border-bottom: 1px solid var(--line); p
 .pg-body > * { flex: none; }
 
 /* The list rows: a name with a count, a quiet line under it; the picked one has the shared .pick look. */
-/* A tab entry is a link (/settings#keys): no underline, theme ink whether visited or not; focus keeps .pick's ring. */
+/* A tab entry is a link (/settings#sandbox): no underline, theme ink whether visited or not; focus keeps .pick's ring. */
 .pg-list a.prow, .pg-list a.prow:visited, .pg-list a.prow:hover { color: var(--ink); text-decoration: none; }
 .pg-list .prow { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 0.4rem 0.6rem; border-radius: var(--sel-r); }
 .pg-list .prow .pr-n { display: flex; justify-content: space-between; align-items: center; gap: 0.4rem; font-size: var(--fs-m); font-weight: 600; color: var(--ink); }

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { RunnerInfo, SavedAgent, SubscriptionList } from '../types';
+import { RunnerInfo, SavedAgent, SecretStatus, SubscriptionList } from '../types';
 import { ColumnFoot } from './ColumnFoot';
 import { PlanUsage, usageOf } from './PlanUsage';
 import { SignInDot, signInOf } from './SignInDot';
@@ -28,14 +28,17 @@ interface AgentsColumnProps {
   onApps?: () => void;
   // Given only when the source keeps settings: opens the Settings page.
   onMachines?: () => void;
+  onSecrets?: () => void;
   onSettings?: () => void;
   // The service's build, from GET /api/v0/version, shown on the AgentBus card.
   version?: string;
-  // The subscriptions control keeps (GET /api/v0/subscriptions), for each
-  // agent's sign-in dot and how much of its plan is left; undefined before
-  // the first read, null when the service keeps none. onOpenSignIn opens
-  // the Settings tab where the agent's key or login is.
+  // The subscriptions control keeps (GET /api/v0/subscriptions), for how
+  // much of each agent's plan is left; undefined before
+  // the first read, null when the service keeps none.
   subscriptions?: SubscriptionList | null;
+  // The secrets control keeps (GET /api/v0/secrets), for the dot of an agent
+  // on a key. onOpenSignIn opens where the agent's key or login is.
+  secrets?: SecretStatus[] | null;
   // The machines and what each reports of its CLIs' own sign-ins, for the
   // dot of an agent on a plan.
   machines?: RunnerInfo[] | null;
@@ -59,9 +62,11 @@ export const AgentsColumn: React.FC<AgentsColumnProps> = ({
   onRemoveAgent,
   onApps,
   onMachines,
+  onSecrets,
   onSettings,
   version,
   subscriptions,
+  secrets,
   machines,
   onOpenSignIn,
 }) => {
@@ -87,7 +92,7 @@ export const AgentsColumn: React.FC<AgentsColumnProps> = ({
             <>
               <span className={`mark ${a.harness}`}>
                 {agentMark(a)}
-                <SignInDot signIn={signInOf(a, subscriptions, machines)} onOpen={onOpenSignIn && (() => onOpenSignIn(a))} />
+                <SignInDot signIn={signInOf(a, secrets, machines)} onOpen={onOpenSignIn && (() => onOpenSignIn(a))} />
               </span>
               <span className="ag-t">
                 <b>
@@ -152,6 +157,7 @@ export const AgentsColumn: React.FC<AgentsColumnProps> = ({
         current="cockpit"
         onApps={onApps}
         onMachines={onMachines}
+        onSecrets={onSecrets}
         onSettings={onSettings}
         version={version}
         sourceLabel={sourceLabel}
