@@ -9,7 +9,7 @@ import { SettingsPage } from './components/SettingsPage';
 import { AppsPage, AppsApi } from './components/AppsPage';
 import { MachinesPage } from './components/MachinesPage';
 import { MapPage } from './components/MapPage';
-import { RUNNERS_PAGE_POLL_MS, useRunners } from './components/RunnersList';
+import { useRunners } from './components/RunnersList';
 import { usePage } from './page';
 import { Loading } from './components/Notice';
 import { NextStep as NextStepHint } from './components/NextStep';
@@ -39,7 +39,7 @@ import { turnAtWork, turnOver } from './data/turnState';
 import { refreshNow } from './utils/useNow';
 import { versionLabel } from './utils/format';
 import { QueueSource } from './data/jobs';
-import { StreamWish, useListFeed } from './data/listEvents';
+import { listsOf, StreamWish, useListFeed, useListRead } from './data/listEvents';
 import { useQueue } from './data/useJobs';
 import { useCommands } from './data/commands';
 import { addRun } from './data/shell';
@@ -136,6 +136,10 @@ const QUEUED_TEXT_RETRY_MS = 2000;
 
 // The longest wait before the sessions are fetched again after an event.
 export const LIST_REFRESH_MS = 500;
+
+// How often the session list is read while no stream is connected to say it
+// changed. Slower than the turns: it is the longest list.
+export const SESSIONS_POLL_MS = 5000;
 
 // How often a running turn of the shown session is read, to see it end, from
 // a service whose stream does not say when the lists change
@@ -334,7 +338,7 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
   // Off the cockpit (Apps, Secrets), and in a hidden tab, the app holds no
   // stream (useTabShown says why). Settings keeps it: a settings.changed on it
   // reads the tab again. The map keeps it too: its nodes come and go with the
-  // sessions. Machines wants it for its queue alone.
+  // sessions. Machines wants it for its machines and its queue.
   const [page, goPage] = usePage();
   const pageShown = ownPageShown(page, dataSource);
   const tabShown = useTabShown();
@@ -346,9 +350,6 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
   // The commands agents handed to AgentBus, found through their ons.
   const commands = useCommands(queue, queueView?.ons);
   const refreshQueue = queueView?.refresh;
-  // A runner.reported event reads that one runner again (set below, once the
-  // runners are read).
-  const runnerReportedRef = useRef<(id: string) => void>(() => undefined);
 
   // Every session from one snapshot, newest activity first. The Sessions
   // column lists all of them, whatever agent is selected: a session can use
@@ -588,10 +589,11 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
   const costBufferRef = useRef<StreamedCost[]>([]);
 
   // Show a list. One from the stream's snapshot always wins and starts the
-  // buffer over (the stream resends everything after it). A refresh older than
-  // the shown list is ignored.
-  const takeList = (list: SessionList, fromStream: boolean) => {
-    if (fromStream) costBufferRef.current = [];
+  // buffer over (the stream resends everything after it), and so does one that
+  // starts over from a new store. A refresh older than the shown list is
+  // ignored.
+  const takeList = (list: SessionList, startOver: boolean) => {
+    if (startOver) costBufferRef.current = [];
     else if (!isNewerList(listCursorRef.current, list)) return;
     listCursorRef.current = { store: list.store, seq: list.seq };
     const { sessions, buffer } = applyList(list, costBufferRef.current);
@@ -909,11 +911,8 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
           }
           return;
         }
-        // A runner's report changed: read that runner again, not the list.
-        if (event.kind === 'runner.reported') {
-          if (typeof event.runner === 'string' && event.runner) runnerReportedRef.current(event.runner);
-          return;
-        }
+        // A machine changed: the feed reads the runners again (useRunners).
+        if (event.kind !== 'events.dropped' && listsOf(event).includes('runners')) return;
         if (event.kind === 'events.dropped') setSettingsChanges((cur) => bumpSettings(cur, SETTINGS_NAMES));
         // An event with no session (turn.asked, turn.ended) is in no session's
         // live turn.
@@ -1064,26 +1063,41 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
 
   // Read the session list. A source that streams hands its first list over
   // with the stream's snapshot, so this only runs for later refreshes there.
+  // newStore: the reply may bring another store than the list shown. Only the
+  // poll below may: no stream is there to hand over the new store's list, and
+  // it has one read out at a time, so its reply is never older than the store
+  // shown. Any other read that comes back late from the old store is ignored.
+  const readSessions = useCallback(
+    async (wanted: () => boolean, newStore = false) => {
+      const gen = snapshotGen.current;
+      const list: SessionList = dataSource.getSessionList ? await dataSource.getSessionList() : { sessions: await dataSource.getSessions() };
+      if (wanted() && gen === snapshotGen.current) takeList(list, newStore && list.store !== listCursorRef.current?.store);
+    },
+    [dataSource]
+  );
   useEffect(() => {
     if (dataSource.subscribe && listKey === 0) return;
     let active = true;
-    const gen = snapshotGen.current;
-    const read: Promise<SessionList> = dataSource.getSessionList
-      ? dataSource.getSessionList()
-      : dataSource.getSessions().then((sessions) => ({ sessions }));
     // A failed read keeps the list shown; the next event or reconnect reads
     // again.
-    read.then(
-      (list) => {
-        if (!active || gen !== snapshotGen.current) return;
-        takeList(list, false);
-      },
-      (err) => console.warn('Reading the sessions again failed:', err)
-    );
+    readSessions(() => active).catch((err) => console.warn('Reading the sessions again failed:', err));
     return () => {
       active = false;
     };
-  }, [dataSource, listKey]);
+  }, [dataSource, listKey, readSessions]);
+  // While the turns are polled with no stream connected, no event says a
+  // session is new: the list is read too, so a turn's session has its title.
+  // Not once the tab is hidden: useHiddenTurnWatch counts the turns that end
+  // from the list as it was then.
+  const pollSessions = useCallback(
+    async (wanted: () => boolean) => {
+      const seen = () => document.visibilityState !== 'hidden';
+      if (seen()) await readSessions(() => wanted() && seen(), true);
+    },
+    [readSessions]
+  );
+  const sessionsPolled = !!dataSource.subscribe && wish !== 'no' && feed.polled && !feed.up;
+  useListRead(feed, 'sessions', sessionsPolled ? pollSessions : undefined, SESSIONS_POLL_MS, false);
 
   // After any list change, keep the agent and session if they still exist;
   // otherwise take the newest session, and the saved agent it started on
@@ -1265,17 +1279,10 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
           : undefined,
     [dataSource]
   );
-  // The runners, with the machines waiting for approval; read often while
-  // the Machines page lists them.
-  const runners = useRunners(loadRunners, page === 'machines' ? RUNNERS_PAGE_POLL_MS : undefined);
-  const patchRunnerRow = runners.patch;
-  runnerReportedRef.current = (id: string) => {
-    if (!dataSource.getRunner || !patchRunnerRow) return;
-    dataSource.getRunner(id).then(
-      (row) => row && patchRunnerRow(row),
-      () => undefined // the next read of the list shows it
-    );
-  };
+  // The runners, with the machines waiting for approval. Settings, Apps and
+  // Secrets show nothing of them; the cockpit and the map have the sign-in dots.
+  const runnersShown = !pageShown || page === 'machines' || page === 'map';
+  const runners = useRunners(loadRunners, feed, page === 'machines', runnersShown);
   const firstStep =
     canStart && allSessions
       ? nextStep(savedAgents, dataSource.listSecrets ? secrets : null, allSessions.length, runners.runners)
