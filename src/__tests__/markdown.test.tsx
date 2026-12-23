@@ -39,6 +39,23 @@ describe('Markdown: the agent reply in the chat', () => {
     r.unmount();
   });
 
+  it('ends a table before a list or quote containing a pipeline', async () => {
+    for (const [marker, selector] of [['-', 'li'], ['2.', 'li'], ['>', 'blockquote']]) {
+      const r = await md('| Status |\n| --- |\n| Ready |\n' + marker + ' Run `npm test | tee test.log`');
+      expect(r.container.querySelectorAll('tbody tr')).toHaveLength(1);
+      expect(r.container.querySelector(selector + ' code')?.textContent).toBe('npm test | tee test.log');
+      r.unmount();
+    }
+  });
+
+  it('keeps a row that only looks like a code block in its table', async () => {
+    for (const row of ['```x``` | keep', '    ~~~ | keep']) {
+      const r = await md('H | V\n--- | ---\n' + row + '\nnext | row');
+      expect([...r.container.querySelectorAll('tbody td:last-child')].map((c) => c.textContent)).toEqual(['keep', 'row']);
+      r.unmount();
+    }
+  });
+
   it('renders a GitHub table with its alignment, and a row short of cells is filled', async () => {
     const r = await md('| Name | Cost | Note |\n|:-----|-----:|:----:|\n| `a` | 1 | **x** |\n| b \\| c | 2 |\n\nafter');
     const table = r.container.querySelector('.md-table > table')!;

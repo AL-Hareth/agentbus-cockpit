@@ -19,7 +19,7 @@ type Block =
 
 type Align = 'left' | 'center' | 'right' | undefined;
 
-const FENCE = /^([ \t]*)(`{3,}|~{3,})[ \t]*([^\s`]*)[^`]*$/;
+const FENCE = /^([ \t]*)(`{3,}|~{3,})(?=[^`]*$)[ \t]*([^\s`]*)/;
 const HEADING = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/;
 const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 const QUOTE = /^ {0,3}> ?(.*)$/;
@@ -90,10 +90,19 @@ function itemInterrupts(l: string): boolean {
   return !!m && !blank(m[4] ?? '') && (!/\d/.test(m[2]) || parseInt(m[2], 10) === 1);
 }
 
-// True when the line begins a block other than a paragraph, so it ends one.
+// A new block can end a paragraph or a table, even when it contains a pipe.
+function startsBlock(l: string): boolean {
+  return FENCE.test(l) || HEADING.test(l) || RULE.test(l) || QUOTE.test(l) || itemInterrupts(l);
+}
+
+// Any list item ends a table, whatever its number: step 2 may follow one. A
+// line indented four or more stays a row, so its cells are never lost.
+function endsTable(l: string): boolean {
+  return indentOf(l) < 4 && (startsBlock(l) || ITEM.test(l));
+}
+
 function interrupts(lines: string[], i: number): boolean {
-  const l = lines[i];
-  return FENCE.test(l) || HEADING.test(l) || RULE.test(l) || QUOTE.test(l) || itemInterrupts(l) || tableStarts(lines, i);
+  return startsBlock(lines[i]) || tableStarts(lines, i);
 }
 
 // How deep quotes and lists nest before the rest is shown as text: a reply
@@ -214,7 +223,7 @@ function parseBlocks(src: string, depth = 0): Block[] {
       });
       i += 2;
       const rows: string[][] = [];
-      while (i < lines.length && !blank(lines[i]) && lines[i].includes('|')) {
+      while (i < lines.length && !blank(lines[i]) && lines[i].includes('|') && !endsTable(lines[i])) {
         const row = cells(lines[i]).slice(0, head.length);
         while (row.length < head.length) row.push('');
         rows.push(row);
