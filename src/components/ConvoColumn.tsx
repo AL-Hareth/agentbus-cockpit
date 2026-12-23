@@ -715,7 +715,7 @@ const TurnBlock = React.memo(function TurnBlock({
           <>
             <OriginLine turn={turn} agents={agents} onOpenSession={onOpenSession} />
             <div className={`m-user${turn.origin ? ' from-agent' : ''}`}>
-              <div className={`bubble${turn.origin?.kind === 'result' ? ' delivered' : ''}`}>
+              <div dir="auto" className={`bubble${turn.origin?.kind === 'result' ? ' delivered' : ''}`}>
                 {turn.prompt}
                 {turn.promptTruncated ? '…' : ''}
               </div>
@@ -732,7 +732,7 @@ const TurnBlock = React.memo(function TurnBlock({
               <span className="sep"> · </span>message <code>{n.message}</code>
             </div>
             <div className={`m-user${fromPerson(n.from) ? '' : ' from-agent'}`}>
-              <div className="bubble">{n.text}</div>
+              <div dir="auto" className="bubble">{n.text}</div>
             </div>
           </div>
         ))}
@@ -1590,7 +1590,7 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
       data-key={p.key}
     >
       <div className="m-user">
-        <div className="bubble prog">{p.prompt || (p.fromRecord ? '…' : '')}</div>
+        <div dir="auto" className="bubble prog">{p.prompt || (p.fromRecord ? '…' : '')}</div>
       </div>
       {p.state === 'delivered' && p.deliveredTo ? (
         <DeliveredFoot into={p.deliveredTo} turns={session.turnsList} onOpen={openTurn} />
@@ -1979,6 +1979,7 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
         <form className="box" onSubmit={send}>
           <textarea
             id="input"
+            dir="auto"
             ref={inputRef}
             rows={1}
             placeholder={`Message ${nextName || agentName || 'the agent'}…`}

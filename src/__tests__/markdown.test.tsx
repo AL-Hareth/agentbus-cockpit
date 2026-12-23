@@ -345,6 +345,21 @@ describe('Markdown: the agent reply in the chat', () => {
     expect(r.container.querySelector('em')).toBeNull();
     r.unmount();
   });
+
+  it('a block at the top takes its direction from its own text, what is inside it follows, and code stays left to right', async () => {
+    const r = await md(
+      '# عنوان\n\nشغّل `git push` الآن\n\nEnglish text\n\n- أول\n\n  ```sh\n  npm test\n  ```\n\n> اقتباس\n\n| الملف |\n| --- |\n| `a.py` |\n\n[الملف](/Users/test/a.txt)',
+    );
+    for (const block of ['h1', 'p', 'ul', 'blockquote', '.md-table']) expect(r.container.querySelector(block)!.getAttribute('dir')).toBe('auto');
+    // dir="auto" does not look inside an element that has its own dir, so a
+    // paragraph in a quote or a list has none.
+    expect(r.container.querySelectorAll('blockquote [dir="auto"], ul [dir="auto"], .md-table [dir="auto"]')).toHaveLength(0);
+    const inline = Array.from(r.container.querySelectorAll(':not(pre) > code'));
+    expect(inline.map((c) => c.textContent)).toEqual(['git push', 'a.py', '/Users/test/a.txt']);
+    expect(inline.every((c) => c.getAttribute('dir') === 'ltr')).toBe(true);
+    expect(r.container.querySelector('ul .md-code')!.getAttribute('dir')).toBe('ltr');
+    r.unmount();
+  });
 });
 
 describe('Markdown in the chat and raw in the turn panel', () => {
@@ -370,6 +385,14 @@ describe('Markdown in the chat and raw in the turn panel', () => {
     const bubble = r.container.querySelector('#convo .m-user .bubble')!;
     expect(bubble.textContent).toBe('list **files** `x`');
     expect(bubble.querySelector('strong, code')).toBeNull();
+    r.unmount();
+  });
+
+  it('the person message and the message box take their direction from their text', async () => {
+    const s = await session();
+    const r = await render(<ConvoColumn session={s} selectedTurn={null} onSelectTurn={() => {}} onSend={async () => undefined} />);
+    expect(r.container.querySelector('#convo .m-user .bubble')!.getAttribute('dir')).toBe('auto');
+    expect(r.container.querySelector('textarea#input')!.getAttribute('dir')).toBe('auto');
     r.unmount();
   });
 
