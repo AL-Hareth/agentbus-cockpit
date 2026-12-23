@@ -208,6 +208,9 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
   const [error, setError] = useState<string | null>(null);
   // The package the form was filled from; null starts blank, as before.
   const [pkg, setPkg] = useState<AgentPackage | null>(null);
+  // True while a chosen package is still being read: Create waits for it so
+  // the form never sends Blank or the previous package while the new one loads.
+  const [readingPkg, setReadingPkg] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -363,7 +366,7 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form || busy) return;
+    if (!form || busy || readingPkg) return;
     if (!form.name.trim()) {
       setError("Give the agent a name.");
       return;
@@ -435,7 +438,14 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
             <fieldset className="ad-set" disabled={busy}>
               {edit && <MadeFrom agent={edit} />}
               {!editing && loadPackages && readPackage && (
-                <PackagePicker load={loadPackages} read={readPackage} picked={pkg} onPick={fillFrom} disabled={busy} />
+                <PackagePicker
+                  load={loadPackages}
+                  read={readPackage}
+                  picked={pkg}
+                  onPick={fillFrom}
+                  onReading={setReadingPkg}
+                  disabled={busy}
+                />
               )}
               <label>
                 <FieldLabel name="Name" />
@@ -625,7 +635,7 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
               )}
               {error && <Notice kind="error">{error}</Notice>}
               <DialogActions>
-                <Button kind="primary" type="submit" className="ad-save" disabled={busy || !form.harness || !form.access}>
+                <Button kind="primary" type="submit" className="ad-save" disabled={busy || readingPkg || !form.harness || !form.access}>
                   {busy ? "Saving…" : editing ? "Save" : "Create agent"}
                 </Button>
               </DialogActions>
