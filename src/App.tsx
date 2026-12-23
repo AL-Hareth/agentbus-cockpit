@@ -2302,7 +2302,9 @@ export const App: React.FC<AppProps> = ({ dataSource: propDataSource, sourceLabe
         />
       ) : sessionView ? (
         <ConvoColumn
-          key={sessionView.id}
+          // A session started from a draft keeps the draft's column, so the text
+          // being typed, and the focus, stay when it replaces the draft.
+          key={pendingKey(sessionView.id)}
           session={sessionView}
           resumable={sessionView.resumable}
           archived={sessionView.archived}

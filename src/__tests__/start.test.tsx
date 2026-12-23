@@ -1037,6 +1037,41 @@ describe('New session: name, no first message, folders', () => {
     r.unmount();
   });
 
+  it('the next message being typed stays in the box when the session replaces the draft', async () => {
+    const svc = fakeService({ sessions: [row('s1')], events: { s1: oneTurn('s1', 'hi') }, agents: AGENTS });
+    const { r, dialog } = await openDialog(svc);
+    const box = () => r.container.querySelector('#c-reply textarea') as HTMLTextAreaElement;
+    const card = (id: string) => r.container.querySelector(`#sessions .sess[data-session="${id}"]`);
+    await setValue(dialog.querySelector('input[name="folder"]'), '/Users/ana/x');
+    await submitForm(dialog);
+    await settle();
+    await setValue(box(), 'read the README');
+    await submitForm(r.container.querySelector('#c-reply form'));
+    await settle();
+
+    // Typed, not sent, while the first message starts the session.
+    await act(async () => box().focus());
+    await setValue(box(), 'then fix the login test');
+    svc.state.sessions = [row('new1', { open: true, last: '2026-11-05T10:00:00Z' }), row('s1')];
+    await svc.push(ev({ session: 'new1', kind: 'session.registered', agent: 'claude', folder: '/Users/ana/x' }));
+    await svc.push(ev({ session: 'new1', kind: 'turn.started', turn: 'Tn', exchange: 'xn', text: 'read the README' }));
+    await settle();
+    expect(shownSession(r.container)).toBe('new1');
+    expect(box().value).toBe('then fix the login test');
+    expect(document.activeElement).toBe(box());
+
+    // It is the session's own text now: a switch away and back shows it again.
+    await click(card('s1'));
+    await settle();
+    expect(shownSession(r.container)).toBe('s1');
+    expect(box().value).toBe('');
+    await click(card('new1'));
+    await settle();
+    expect(shownSession(r.container)).toBe('new1');
+    expect(box().value).toBe('then fix the login test');
+    r.unmount();
+  });
+
   const workspacePosts = (svc: { reqs: Req[] }) => svc.reqs.filter((q) => q.method === 'POST' && q.path === '/api/v0/workspaces');
 
   it('a bad folder for an empty-draft session is refused at the form: the dialog stays with the input and the refusal, and nothing is created', async () => {

@@ -911,7 +911,7 @@ export const ConvoColumn: React.FC<ConvoColumnProps> = ({
   useEffect(() => {
     onDraftChange?.(session.id, draft);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft]);
+  }, [draft, session.id]);
   // The header's name is being edited.
   const [renaming, setRenaming] = useState(false);
   const [exporting, setExporting] = useState(false);
