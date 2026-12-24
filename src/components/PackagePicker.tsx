@@ -44,6 +44,7 @@ export const PackagePicker: React.FC<{
   if (!error && (!list || list.length === 0)) return null;
 
   const choose = (name: string) => {
+    if (disabled) return;
     const mine = ++seq.current;
     setError(null);
     if (!name) {
