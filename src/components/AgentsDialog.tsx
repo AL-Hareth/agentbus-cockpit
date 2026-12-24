@@ -301,9 +301,15 @@ export const AgentsDialog: React.FC<AgentsDialogProps> = ({
         f.access = acc?.kind ?? "";
       }
       if ("harness" in patch || "access" in patch) {
-        // A model typed for OpenRouter stays when only the harness changes.
+        // A model typed for OpenRouter stays when only the harness changes. One
+        // typed for a subscription or a vendor's API key does not: another
+        // harness has another vendor there.
+        const ownVendor = f.access === "subscription" || f.access === "api";
         const keep =
-          acc?.any_model && cur.access === f.access && f.model !== "";
+          acc?.any_model &&
+          cur.access === f.access &&
+          f.model !== "" &&
+          !(ownVendor && cur.harness !== f.harness);
         if (acc && !keep && !acc.models.includes(f.model))
           f.model = startModel(acc);
       }

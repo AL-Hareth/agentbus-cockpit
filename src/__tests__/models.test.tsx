@@ -5,7 +5,7 @@ import { Combo } from '../components/Controls';
 import { AgentsDialog } from '../components/AgentsDialog';
 import { LiveDataSource } from '../data/LiveDataSource';
 import { OPENROUTER_EMPTY, OPENROUTER_LOAD_ERROR } from '../data/openRouterModels';
-import { Harness, ModelList, ModelOption } from '../types';
+import { Harness, ModelList, ModelOption, SavedAgent } from '../types';
 import { click, flush, render } from './helpers';
 
 const menu = () => document.querySelector('[role="listbox"]');
@@ -113,6 +113,67 @@ describe('The agent form and the list of models', () => {
     });
     await flush();
     expect(createAgent).toHaveBeenCalledWith({ name: 'Codex', harness: 'codex', access: 'subscription', mode: 'direct', home: 'person' });
+  });
+
+  it("leaves a model of one harness's own sign-in or API key behind when the harness changes, and keeps one of OpenRouter", async () => {
+    const access = (sub: string, key: string) => [
+      { kind: 'subscription', label: sub, models: [], any_model: true },
+      { kind: 'api', label: `${key} API key`, models: [], any_model: true, key_name: key },
+      { kind: 'openrouter', label: 'OpenRouter key', models: ['x/first'], any_model: true },
+    ];
+    const both = [
+      { name: 'claude', label: 'Claude Code', found: true, access: access('Claude subscription', 'anthropic') },
+      { name: 'codex', label: 'Codex', found: true, access: access('ChatGPT sign-in', 'openai') },
+    ] as Harness[];
+    const createAgent = vi.fn(async () => ({}) as never);
+    const { container, unmount } = await render(
+      <AgentsDialog loadHarnesses={async () => both} createAgent={createAgent} updateAgent={vi.fn()} onClose={() => undefined} />,
+    );
+    await flush();
+    const model = () => container.querySelector('input[name="model"]') as HTMLInputElement;
+    const pick = (attr: string) => click(container.querySelector(`[${attr}]`));
+
+    await typeIn(model(), 'opus');
+    // The harness already picked, pressed again, changes nothing.
+    await pick('data-harness="claude"');
+    expect(model().value).toBe('opus');
+    await pick('data-harness="codex"');
+    expect(model().value).toBe('');
+    await pick('data-access="api"');
+    await typeIn(model(), 'gpt-typed');
+    await pick('data-harness="claude"');
+    expect(model().value).toBe('');
+    await pick('data-access="openrouter"');
+    await typeIn(model(), 'qwen/typed');
+    await pick('data-harness="codex"');
+    expect(model().value).toBe('qwen/typed');
+
+    await pick('data-access="subscription"');
+    await act(async () => {
+      (container.querySelector('form.agent-form') as HTMLFormElement).requestSubmit();
+    });
+    await flush();
+    expect(createAgent).toHaveBeenCalledWith({ name: 'Codex', harness: 'codex', access: 'subscription', mode: 'direct', home: 'person' });
+    unmount();
+  });
+
+  it('leaves the model behind on a saved agent too, and saves it with none', async () => {
+    const updateAgent = vi.fn(async () => ({}) as never);
+    const edit = { id: 'a1', name: 'Mine', harness: 'claude', access: 'subscription', model: 'opus', mode: 'direct' } as SavedAgent;
+    const { container, unmount } = await render(
+      <AgentsDialog loadHarnesses={async () => harnesses} createAgent={vi.fn()} updateAgent={updateAgent} onClose={() => undefined} edit={edit} />,
+    );
+    await flush();
+    const model = () => container.querySelector('input[name="model"]') as HTMLInputElement;
+    expect(model().value).toBe('opus');
+    await click(container.querySelector('[data-harness="codex"]'));
+    expect(model().value).toBe('');
+    await act(async () => {
+      (container.querySelector('form.agent-form') as HTMLFormElement).requestSubmit();
+    });
+    await flush();
+    expect(updateAgent).toHaveBeenCalledWith('a1', { name: 'Mine', harness: 'codex', access: 'subscription', mode: 'direct', description: '' });
+    unmount();
   });
 
   it("says an empty model is the tool's default when the list has none, and takes a typed id", async () => {
