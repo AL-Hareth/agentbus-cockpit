@@ -282,6 +282,54 @@ describe('Markdown: the agent reply in the chat', () => {
     }
   });
 
+  it('a backslash escape in a web link address is dropped, and an escaped parenthesis need not balance', async () => {
+    const r = await md(
+      '[wiki](https://en.wikipedia.org/wiki/Foo_\\(bar\\)) [open](https://e.com/a\\(b) [close](https://e.com/a\\)b) [angle](<https://e.com/a\\(b\\)>)',
+    );
+    const links = Array.from(r.container.querySelectorAll('a'));
+    expect(links.map((a) => a.getAttribute('href'))).toEqual([
+      'https://en.wikipedia.org/wiki/Foo_(bar)',
+      'https://e.com/a(b',
+      'https://e.com/a)b',
+      'https://e.com/a(b)',
+    ]);
+    expect(r.container.textContent).toBe('wiki open close angle');
+    r.unmount();
+  });
+
+  it('a file link drops the escapes of a parenthesis pair, and keeps the backslashes of a Windows path', async () => {
+    const r = await md(
+      '[page](src/app/\\(shop\\)/page.tsx) [angle](<src/app/\\(shop\\)/page.tsx>) [win](src\\app\\page.tsx) [hidden](src\\.hidden\\a.ts) [group](src\\app\\(shop)\\page.tsx)',
+    );
+    const refs = Array.from(r.container.querySelectorAll('.md-file'));
+    expect(refs.map((f) => f.getAttribute('title'))).toEqual([
+      'src/app/(shop)/page.tsx',
+      'src/app/(shop)/page.tsx',
+      'src\\app\\page.tsx',
+      'src\\.hidden\\a.ts',
+      'src\\app\\(shop)\\page.tsx',
+    ]);
+    r.unmount();
+  });
+
+  it('a file link whose label is its own path shows the path once, escaped or not', async () => {
+    for (const [src, shown] of [
+      ['[src/app/\\(shop\\)/page.tsx](src/app/\\(shop\\)/page.tsx)', 'src/app/(shop)/page.tsx'],
+      ['[src/app/\\(shop\\)/page.tsx](<src/app/\\(shop\\)/page.tsx>)', 'src/app/(shop)/page.tsx'],
+      ['[src\\.hidden\\a.ts](src\\.hidden\\a.ts)', 'src\\.hidden\\a.ts'],
+    ]) {
+      const r = await md(src);
+      expect(r.container.textContent).toBe(shown);
+      r.unmount();
+    }
+  });
+
+  it('an address that is neither web nor local stays text when its punctuation is escaped', async () => {
+    const r = await md('[a](javascript\\:alert) [b](data\\:text/html,x) [c](\\/\\/evil.com)');
+    expect(r.container.querySelectorAll('a, .md-file')).toHaveLength(0);
+    r.unmount();
+  });
+
   it('a link inside a link text is not nested', async () => {
     const r = await md('[https://a.com](https://b.com)');
     const links = r.container.querySelectorAll('a');
