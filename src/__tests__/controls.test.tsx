@@ -381,6 +381,39 @@ describe('Combo, Switch and Button', () => {
     expect([...menu()!.querySelectorAll('[role="option"]')].map((o) => o.getAttribute('data-value'))).toEqual(['sonnet', 'opus', 'haiku']);
   });
 
+  it('Combo opens again with no option active, so Enter keeps the value picked before', async () => {
+    const Box: React.FC = () => {
+      const [v, setV] = useState('');
+      return <Combo name="m" label="Model" value={v} onChange={setV} suggestions={['sonnet', 'opus', 'haiku']} />;
+    };
+    const r = await render(<Box />);
+    const input = r.container.querySelector('input[name="m"]') as HTMLInputElement;
+    const active = () => menu()!.querySelector('.act')?.getAttribute('data-value');
+    await act(async () => input.focus());
+    await act(async () => {
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      set.call(input, 'op');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await key(input, 'ArrowDown');
+    expect(active()).toBe('opus');
+    await key(input, 'Enter');
+    expect(input.value).toBe('opus');
+    // The first row was opus while "op" filtered the list. Now it is sonnet.
+    await click(input);
+    expect(active()).toBeUndefined();
+    await key(input, 'Enter');
+    expect(input.value).toBe('opus');
+    // Focus that leaves and comes back, as on a switch of windows, does the same.
+    await key(input, 'ArrowDown');
+    expect(active()).toBe('sonnet');
+    await act(async () => input.blur());
+    await act(async () => input.focus());
+    expect(active()).toBeUndefined();
+    await key(input, 'Enter');
+    expect(input.value).toBe('opus');
+  });
+
   it.each([
     { isComposing: true, keyCode: 0 },
     { isComposing: false, keyCode: 229 },

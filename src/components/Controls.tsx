@@ -351,6 +351,8 @@ export const Combo: React.FC<{
             return;
           }
           setTyped(false);
+          // The whole list shows again, so the old row is another option.
+          setActive(-1);
           setOpen(true);
         }}
         // A click on the field opens the list again after Escape or a pick
@@ -358,6 +360,7 @@ export const Combo: React.FC<{
         onClick={() => {
           if (open || disabled) return;
           setTyped(false);
+          setActive(-1);
           setOpen(true);
         }}
         onChange={(e) => {
