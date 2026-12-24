@@ -40,7 +40,8 @@ export const TitleEdit: React.FC<TitleEditProps> = ({ title, onSave, onDone, cla
     setError(null);
     try {
       await onSave(t);
-      onDone();
+      // A newer rename may have replaced this editor while the save was in flight.
+      if (input.current) onDone();
     } catch (err) {
       saving.current = false;
       setError((err as Error).message);

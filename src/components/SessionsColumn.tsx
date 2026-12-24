@@ -80,6 +80,10 @@ export const SessionsColumn: React.FC<SessionsColumnProps> = ({
 }) => {
   // The session whose name is being edited, if any.
   const [editing, setEditing] = useState<string | null>(null);
+  // A filter can hide a row during a save. Showing it again should not reopen the editor.
+  useEffect(() => {
+    if (editing !== null && !sessions.some((s) => s.id === editing)) setEditing(null);
+  }, [editing, sessions]);
   // Folded to a thin strip by the button at the head of the column.
   const [folded, setFolded] = useState(false);
   // "3 min ago" moves on with the clock, not only when an event arrives.
